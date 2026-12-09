@@ -83,4 +83,15 @@ g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer TA/co
 
 ## 五、作者处理
 
-（待作者补充处理结果与修复 commit）
+- **日期**：2026-12-09。执行者：Claude（按作者要求修改、运行并重建报告），作者为 YuJie Sun。
+- **修复 commit**：`93ef7fc`（生成器、检查器、实验脚本与图）、`bdf5cc5`（报告、构建器、提交包）。
+- **环境**：macOS 26.6、Apple M5、Apple clang 21.0.0、Python 3.9.6、XeLaTeX。
+
+1. **条带宽度 W（已处理）。** `code/gen.cpp` 新增可选参数 `n type seed [wmax hmax [W]]`，`W` 默认 1000，默认参数下的输出与修改前逐字节相同。新增 strip 实验（`python3 scripts/benchmark.py --strip-only`）：纹理宽 1～100、高 1～1000，`W` 取 100、200、500、1000、2000、5000，n = 1000 与 10^4，各 10 个种子，只测高度（与机器无关），原有计时数据和数值未改。报告 3.5 节新增 Figure 4 与 Table 4，并新增 4.4 节 “Strip Width and the Approximation Ratio”，讨论两种效应：`wmax/W` 接近 1 时每层右端空隙大（W = 100 时 FFDH 1.059，与 W = 1000、wmax = 1000 的 1.056 相当）；n 固定而 W 很大时层数很少，最后一层占比变大，即界中的 h_max 项（n = 1000、W = 5000 时 FFDH 1.102，n = 10^4 时降到 1.010）。由于这组新数据超过 8%，摘要和结论中 “n ≥ 1000 时 FFDH 在下界 8% 以内” 改为限定 W = 1000。
+2. **Chapter 2 复杂度小结（已处理）。** 新增 2.6 节 “Summary of the Algorithms” 和 Table 1，列出 FFDH（树）、逐层扫描 FFDH、NFDH、BFDH、Sleator 的总时间和高度保证及出处；原 Table 1～3 顺延为 Table 2～4。
+3. **性能测试程序（已处理）。** `TA/README.md` 与 `Peer Review/README.md`（由 `scripts/submission-readme.md` 同步）在文件树下说明两个源文件覆盖三个程序，计时一节改名为 “Performance test program”，并补充 W 参数和一个 strip 示例命令；报告 3.4 节与 Source Code Appendix 写明计时模式 `pack ALGORITHM RUNS` 是性能测试程序。
+4. **排版（已处理）。** 根因是 `ctexart` 把 “ ” 当作中文标点（全角、吞掉前后空格），直双引号则印成直引号。`scripts/build_report.py` 现将所有双引号转换为 TeX 引号，摘要、表格标题、参考文献 [1][2] 和 Declaration 均已修正。参考文献 [3] 去掉孤立的 `Publisher` 链接，改为书名本身可点击。另修复新增 8 列表格的 0.3 mm Overfull。
+
+**复查**：`make check` 1,275 个用例全部 PASS（生成用例 160→224、生成器一致性 16→24，新增 W = 100、5000 等情形）；`make sanitize` 225 个用例 PASS；实名 PDF 17 页、匿名 PDF 16 页，两份 LaTeX 日志均无 Overfull，逐页渲染检查了目录、表格、图和分页，匿名 PDF 不含姓名和组号；`make package-code` 后，`TA/` 与 `Peer Review/` 仍只有 `code/`、`README.md` 和一份 PDF。另将 `TA/` 复制到临时目录，逐条执行其 README 中的命令：样例 FFDH `6 5`、NFDH `7 5`、sanitizer 版 Sleator `6 5`，cut 数据下界 `100000`，strip 示例首行 `1000 5000`；执行后提交目录没有多出文件。
+
+以上为作者侧处理，请 YiFeng Zheng 复核后确认是否可以作为 final 提交。
