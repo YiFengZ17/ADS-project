@@ -5,11 +5,11 @@ Group 17。编写：YuJie Sun（YujieSun）；审批：YiFeng Zheng（YifengZhen
 ## 文件
 
 - `code/main.cpp`：全部算法和计时模式。`./pack < input` 用 FFDH 输出 `高度 下界` 和每个纹理的左下角；`./pack ffdh|ffdh-scan|nfdh|bfdh|sleator < input` 指定算法；`./pack ALGORITHM RUNS < input` 为计时模式。
-- `code/gen.cpp`：测试数据生成器（uniform / equalh / heavy / cut 四类，strip 宽度固定 1000；cut 类最优高度恰为 10n），任何编译器生成同一份数据。
+- `code/gen.cpp`：测试数据生成器（uniform / equalh / heavy / cut 四类；可选参数 `[wmax hmax [W]]`，strip 宽度 W 默认 1000；cut 类最优高度恰为 10n），任何编译器生成同一份数据。
 - `scripts/check.py`：正确性测试（手工用例、随机小用例与 Python 重写版逐坐标对照、生成数据、大规模输入、非法输入、生成器可移植性），并检查无重叠、高度、下界及论文中的近似界。
-- `scripts/benchmark.py`：两组实验（规模 × 数据类型的计时与质量；n = 1000 时最大宽度的影响），数据写入 `data/*.json`，图写入 `figures/`。
+- `scripts/benchmark.py`：三组实验（规模 × 数据类型的计时与质量；n = 1000 时最大宽度的影响；条带宽度 W 的影响），数据写入 `data/*.json`，图写入 `figures/`。
 - `tests/sample.in`：手工小样例（FFDH 高度 6，NFDH 高度 7，下界 5）。
-- `figures/`：报告使用的四张图，提交 Git。
+- `figures/`：报告使用的五张图，提交 Git。
 - `report/report.md`：报告正文的唯一权威来源。
 - `scripts/build_report.py`、`scripts/report-style.tex`：沿用 Project 5 的构建器和仓库模板样式，支持单独生成匿名版。
 - `TA/`：实名报告 `yds_2026G17_P6.pdf`、`code/` 和 `README.md`。
@@ -29,11 +29,12 @@ make check
 make sanitize
 make benchmark
 python3 scripts/benchmark.py --plot-only
+python3 scripts/benchmark.py --strip-only
 ```
 
-`make` 输出 `build/pack` 和 `build/gen`。样例第一行应为 `6 5`。`check` 在终端报告 6 组共 1,203 个用例（约 40 秒）；`sanitize` 输出 `build/pack-san`（ASan/UBSan），并运行其中 217 个较小用例。
+`make` 输出 `build/pack` 和 `build/gen`。样例第一行应为 `6 5`。`check` 在终端报告 6 组共 1,275 个用例（约 40 秒）；`sanitize` 输出 `build/pack-san`（ASan/UBSan），并运行其中 225 个较小用例。
 
-`benchmark` 是报告表格和图的来源：`size`（4 类数据 × n 从 10 到 10^5 共 12 档 × 3 个种子 × 5 个算法，逐层扫描版只测到 3×10^4）和 `width`（n = 1000 的 uniform 数据，w_max 从 50 到 1000，10 个种子，只看质量）。每个输入预热 1 次、正式运行 10 次取中位数，短于 1 ms 的运行重复到 1 ms 再取平均。输入文件缓存在 `data/instances/`，结果写入 `data/size.json`、`data/width.json`，图写入 `figures/{time,ratio,width,example}.{png,pdf}`，终端同时打印报告用的表格数据。全部实验约需 30 秒。`--plot-only` 只从已有 JSON 重画图和表。新运行不会改写报告中的数值。
+`benchmark` 是报告表格和图的来源：`size`（4 类数据 × n 从 10 到 10^5 共 12 档 × 3 个种子 × 5 个算法，逐层扫描版只测到 3×10^4）、`width`（n = 1000 的 uniform 数据，w_max 从 50 到 1000，10 个种子，只看质量）和 `strip`（纹理宽 1～100、高 1～1000，W 取 100、200、500、1000、2000、5000，n = 1000 与 10^4，10 个种子，只看质量）。每个输入预热 1 次、正式运行 10 次取中位数，短于 1 ms 的运行重复到 1 ms 再取平均。输入文件缓存在 `data/instances/`，结果写入 `data/size.json`、`data/width.json`、`data/strip.json`，图写入 `figures/{time,ratio,width,strip,example}.{png,pdf}`，终端同时打印报告用的表格数据。全部实验约需 30 秒。`--plot-only` 只从已有 JSON 重画图和表；`--strip-only` 只跑（与 `--plot-only` 合用时只重画）条带宽度实验，不动计时数据。新运行不会改写报告中的数值。
 
 ## 报告构建与打包
 

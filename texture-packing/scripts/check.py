@@ -206,19 +206,22 @@ def parse(text):
 def generated(binary, gen, quick):
     """All generator types: legal, same as Python, bounds hold; cut inputs have best height 10n."""
     sizes = (1, 10, 100, 500) if quick else (1, 2, 10, 50, 100, 300, 1000, 2000)
-    shapes = (('1000', '1000'), ('100', '1000'), ('1000', '10')) if not quick else (('1000', '1000'),)
+    # (wmax, hmax, strip width W)
+    shapes = ((('1000', '1000', '1000'), ('100', '1000', '1000'), ('1000', '10', '1000'), ('100', '1000', '5000'))
+              if not quick else (('1000', '1000', '1000'),))
+    cut_shapes = (('1000', '1000', '1000'), ('100', '1000', '100')) if not quick else (('1000', '1000', '1000'),)
     count = 0
     for kind in ('uniform', 'equalh', 'heavy', 'cut'):
         for n in sizes:
             for seed in (1, 2):
-                for wmax, hmax in (shapes if kind != 'cut' else (('1000', '1000'),)):
-                    text = subprocess.run([str(gen), str(n), kind, str(seed), wmax, hmax],
+                for wmax, hmax, strip in (shapes if kind != 'cut' else cut_shapes):
+                    text = subprocess.run([str(gen), str(n), kind, str(seed), wmax, hmax, strip],
                                           capture_output=True, text=True, check=True).stdout
                     W, rects = parse(text)
                     opt = 10 * n if kind == 'cut' else None
                     if opt is not None:
                         assert sum(w * h for w, h in rects) == W * opt, 'cut pieces must fill the rectangle'
-                    check_case(binary, W, rects, f'gen {kind} {n} {seed} {wmax} {hmax}', opt=opt)
+                    check_case(binary, W, rects, f'gen {kind} {n} {seed} {wmax} {hmax} W={strip}', opt=opt)
                     count += 1
     return count
 
@@ -261,7 +264,7 @@ class MT64:
         return (y ^ (y >> 43)) & MASK
 
 
-def python_gen(n, kind, seed, wmax=1000, hmax=1000):
+def python_gen(n, kind, seed, wmax=1000, hmax=1000, W=1000):
     """The same rules as code/gen.cpp, written again in Python."""
     rng = MT64(seed)
 
@@ -274,7 +277,6 @@ def python_gen(n, kind, seed, wmax=1000, hmax=1000):
             x = rng()
         return lo + x % size
 
-    W = 1000
     if kind == 'cut':
         heap = [(-W * 10 * n, 0, W, 10 * n)]  # a max heap on (area, id) as negated pairs
         next_id = 1
@@ -310,10 +312,11 @@ def portable_generator(gen):
     """gen.cpp must print exactly what the Python version of the standard engine gives."""
     count = 0
     for kind in ('uniform', 'equalh', 'heavy', 'cut'):
-        for n, seed, wmax, hmax in ((1, 0, 1000, 1000), (20, 1, 1000, 1000), (500, 2, 100, 50), (3000, 3, 700, 1000000)):
-            text = subprocess.run([str(gen), str(n), kind, str(seed), str(wmax), str(hmax)],
+        for n, seed, wmax, hmax, W in ((1, 0, 1000, 1000, 1000), (20, 1, 1000, 1000, 1000), (500, 2, 100, 50, 1000),
+                                       (3000, 3, 700, 1000000, 1000), (400, 4, 100, 1000, 5000), (300, 5, 37, 1000, 37)):
+            text = subprocess.run([str(gen), str(n), kind, str(seed), str(wmax), str(hmax), str(W)],
                                   capture_output=True, text=True, check=True).stdout
-            want = python_gen(n, kind, seed, wmax, hmax) if kind != 'cut' else python_gen(n, kind, seed)
+            want = python_gen(n, kind, seed, wmax, hmax, W) if kind != 'cut' else python_gen(n, kind, seed, W=W)
             assert text == want, f'generator differs: {kind} {n} {seed}'
             count += 1
     return count

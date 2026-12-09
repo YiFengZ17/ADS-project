@@ -12,6 +12,9 @@ TYPES = ('uniform', 'equalh', 'heavy', 'cut')
 SIZES = (10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000, 100000)
 SCAN_LIMIT = 30000   # the plain-scan FFDH needs n times (number of levels) steps, so it stops here
 WIDTHS = (50, 100, 200, 300, 500, 700, 1000)  # wmax values for the width experiment
+STRIPS = (100, 200, 500, 1000, 2000, 5000)    # strip widths W for the strip experiment (wmax = 100)
+STRIP_SIZES = (1000, 10000)
+QUALITY = ('ffdh', 'nfdh', 'bfdh', 'sleator')
 LABELS = {'ffdh': 'FFDH (ours)', 'ffdh-scan': 'FFDH, plain scan', 'nfdh': 'NFDH', 'bfdh': 'BFDH',
           'sleator': 'Sleator'}
 # colors checked with the dataviz palette validator (all adjacent pairs pass); markers add a second cue
@@ -19,13 +22,14 @@ STYLE = {'ffdh': ('#2a78d6', 'o'), 'ffdh-scan': ('#6250d6', 'v'), 'nfdh': ('#eb6
          'bfdh': ('#1baf7a', '^'), 'sleator': ('#eda100', 'D')}
 
 
-def instance(n, kind, seed, wmax=1000, hmax=1000):
+def instance(n, kind, seed, wmax=1000, hmax=1000, strip=1000):
     """Generate one input file with code/gen.cpp, or reuse it if it exists."""
-    path = DATA / 'instances' / f'{kind}-{n}-{seed}-{wmax}-{hmax}.in'
+    suffix = '' if strip == 1000 else f'-W{strip}'  # old file names stay the same
+    path = DATA / 'instances' / f'{kind}-{n}-{seed}-{wmax}-{hmax}{suffix}.in'
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('w') as out:
-            subprocess.run([str(ROOT / 'build/gen'), str(n), kind, str(seed), str(wmax), str(hmax)],
+            subprocess.run([str(ROOT / 'build/gen'), str(n), kind, str(seed), str(wmax), str(hmax), str(strip)],
                            stdout=out, check=True)
     return path
 
@@ -66,6 +70,19 @@ def run_width():
             for algo in ('ffdh', 'nfdh', 'bfdh', 'sleator'):
                 rows.append(dict(bench(algo, path, 1), wmax=wmax, seed=seed, algo=algo))
         print(f'width wmax={wmax} done', flush=True)
+    return rows
+
+
+def run_strip():
+    """Experiment 3: widths 1..100 and uniform heights, strip width W from 100 to 5000, 10 seeds, quality only."""
+    rows = []
+    for n in STRIP_SIZES:
+        for strip in STRIPS:
+            for seed in range(1, 11):
+                path = instance(n, 'uniform', seed, 100, 1000, strip)
+                for algo in QUALITY:
+                    rows.append(dict(bench(algo, path, 1), strip=strip, seed=seed, algo=algo))
+            print(f'strip n={n} W={strip} done', flush=True)
     return rows
 
 
@@ -151,6 +168,46 @@ def plot_width(rows, plt):
     plt.close(fig)
 
 
+def plot_strip(rows, plt):
+    """Height / lower bound against the strip width W, one panel per n."""
+    fig, axes = plt.subplots(1, len(STRIP_SIZES), figsize=(7.0, 2.8), sharey=True)
+    for ax, n in zip(axes, STRIP_SIZES):
+        data = summary([r for r in rows if r['n'] == n], 'strip')
+        for algo in QUALITY:
+            d = [data[('uniform', algo, w)] for w in STRIPS]
+            ys = [v['ratio'] for v in d]
+            err = [[y - v['rmin'] for y, v in zip(ys, d)], [v['rmax'] - y for y, v in zip(ys, d)]]
+            color, marker = STYLE[algo]
+            ax.errorbar(STRIPS, ys, yerr=err, color=color, marker=marker, markersize=3.5, linewidth=1.4,
+                        capsize=1.5, label=LABELS[algo])
+        ax.set_xscale('log')
+        ax.set_xticks(STRIPS)
+        ax.set_xticklabels([short(v) for v in STRIPS])
+        ax.set_xlabel('strip width W (texture widths 1 to 100)', fontsize=8)
+        setup_axis(ax, f'n = {short(n)}, uniform heights')
+    axes[0].set_ylabel('height / lower bound', fontsize=8)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc='upper center', ncol=len(labels), frameon=False, fontsize=7.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    for suffix in ('png', 'pdf'):
+        fig.savefig(ROOT / f'figures/strip.{suffix}', dpi=200)
+    plt.close(fig)
+
+
+def strip_table(rows):
+    """Print the numbers used in the strip width table."""
+    print('\nstrip experiment: height / lower bound, mean (min-max) over 10 seeds; levels of FFDH')
+    for n in STRIP_SIZES:
+        data = summary([r for r in rows if r['n'] == n], 'strip')
+        for algo in QUALITY:
+            cells = [f"{data[('uniform', algo, w)]['ratio']:.3f} ({data[('uniform', algo, w)]['rmin']:.3f}-"
+                     f"{data[('uniform', algo, w)]['rmax']:.3f})" for w in STRIPS]
+            print(f'| {n} | {algo} | ' + ' | '.join(cells) + ' |')
+        lbs = [statistics.mean(r['lb'] for r in rows if r['n'] == n and r['strip'] == w and r['algo'] == 'ffdh')
+               for w in STRIPS]
+        print(f'| {n} | mean LB | ' + ' | '.join(f'{v:.0f}' for v in lbs) + ' |')
+
+
 def plot_example(plt):
     """Draw the packings of one small uniform input by NFDH, FFDH and Sleator."""
     from matplotlib.patches import Rectangle
@@ -207,26 +264,46 @@ def tables(size_rows, width_rows):
 
 
 def main():
-    """Run the two experiments (or load them), then draw the figures and print the tables."""
+    """Run the three experiments (or load them), then draw the figures and print the tables."""
     parser = argparse.ArgumentParser()
     parser.add_argument('--plot-only', action='store_true', help='redraw from data/*.json')
+    parser.add_argument('--strip-only', action='store_true',
+                        help='run (or with --plot-only, redraw) only the strip width experiment')
     args = parser.parse_args()
+    if args.strip_only:
+        if args.plot_only:
+            strip_rows = json.loads((DATA / 'strip.json').read_text())
+        else:
+            strip_rows = run_strip()
+            DATA.mkdir(exist_ok=True)
+            (DATA / 'strip.json').write_text(json.dumps(strip_rows, indent=1) + '\n')
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+        (ROOT / 'figures').mkdir(exist_ok=True)
+        plot_strip(strip_rows, plt)
+        strip_table(strip_rows)
+        return
     if args.plot_only:
         size_rows = json.loads((DATA / 'size.json').read_text())
         width_rows = json.loads((DATA / 'width.json').read_text())
+        strip_rows = json.loads((DATA / 'strip.json').read_text())
     else:
-        size_rows, width_rows = run_size(), run_width()
+        size_rows, width_rows, strip_rows = run_size(), run_width(), run_strip()
         DATA.mkdir(exist_ok=True)
         (DATA / 'size.json').write_text(json.dumps(size_rows, indent=1) + '\n')
         (DATA / 'width.json').write_text(json.dumps(width_rows, indent=1) + '\n')
+        (DATA / 'strip.json').write_text(json.dumps(strip_rows, indent=1) + '\n')
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     (ROOT / 'figures').mkdir(exist_ok=True)
     plot_size(size_rows, plt)
     plot_width(width_rows, plt)
+    plot_strip(strip_rows, plt)
     plot_example(plt)
     tables(size_rows, width_rows)
+    strip_table(strip_rows)
 
 
 if __name__ == '__main__':
