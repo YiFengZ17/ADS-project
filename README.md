@@ -31,7 +31,8 @@ ADS/
 ├── knapsack-dp/           # 第四次实验：Improving Dynamic Programming for Knapsack
 ├── shopping-coupons/      # 第五次实验：Shopping With Coupons
 ├── texture-packing/       # 第六次实验：Texture Packing
-└── tsp-local-search/      # 第七次实验：Traveling Salesman Problem
+├── tsp-local-search/      # 第七次实验：Traveling Salesman Problem
+└── skip-lists/            # 第八次实验：Skip Lists
 ```
 
 Project 3 位于 `recover-design/`（Recover the Design），沿用上述子目录；YiFeng Zheng 编写，YuJie Sun 复现审批，已修复本地搜索性能问题，并按 20 分评分细则修订了代码注释、测试和报告，待独立复现审批。具体命令见 [Project 3 README](recover-design/README.md)。
@@ -43,6 +44,8 @@ Project 5 位于 `shopping-coupons/`（Shopping With Coupons），沿用上述�
 Project 6 位于 `texture-packing/`（Texture Packing），沿用上述子目录；YuJie Sun 编写，YiFeng Zheng 复现审批。主算法为 FFDH（用线段树找最低可放的层，$O(n\log n)$），Bonus 对比 NFDH、BFDH 和 Sleator 算法，待独立复现审批。具体命令见 [Project 6 README](texture-packing/README.md)。
 
 Project 7 位于 `tsp-local-search/`（Traveling Salesman Problem），沿用上述子目录；YiFeng Zheng 编写，YuJie Sun 复现审批。在统一 2-opt 邻域上实现 Hill Climbing（含同等评估次数的随机重启对照）与 Simulated Annealing，在 uniform、cluster、grid 三类 50～500 城市规模上对比探索策略、跳出局部最优机制与收敛速度，待独立复现审批。具体命令见 [Project 7 README](tsp-local-search/README.md)。
+
+Project 8 位于 `skip-lists/`（Skip Lists），沿用上述子目录；YuJie Sun 编写，YiFeng Zheng 复现审批。实现查找、插入、删除及性能测试程序 `bench.cpp`，证明期望比较次数不超过 $L(N)/p+1/(1-p)+1$，并与实测比较次数对照，待独立复现审批。具体命令见 [Project 8 README](skip-lists/README.md)。
 
 新实验沿用上面的子目录。模板用法见 `templates/report/README.md`；现有实验的依赖、运行和报告生成方法见 `compare-trees/README.md` 与 `shortest-path-heaps/README.md`。
 
