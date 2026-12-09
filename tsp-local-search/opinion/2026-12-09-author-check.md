@@ -25,7 +25,7 @@ python3 scripts/package_code.py
 
 另从 `TA/` 逐条执行 `TA/README.md` 中的全部命令（输出均写入外部临时目录）：样例 `hc` 与 `sa` 首行均为 `60.000`，sanitizer 版 `sa` 输出 `60.000` 且无报错；`gen 200 grid 1` 上 `hc`、`hc-restart`、`sa` 长度分别为 `21283.405`、`20911.270`、`20331.371`（最优 `20000.000`）。执行后 `TA/` 与 `Peer Review/` 均无白名单之外的文件。
 
-实名 PDF 15 页、匿名 PDF 15 页，LaTeX 零 Overfull，已逐页渲染检查目录、公式、表格、图与分页；匿名 PDF 与 `Peer Review/README.md` 已核查无姓名、组号或身份占位词。
+实名 PDF 15 页、匿名 PDF 14 页，LaTeX 零 Overfull，已逐页渲染检查目录、公式、表格、图与分页；匿名 PDF 与 `Peer Review/README.md` 已核查无姓名、组号或身份占位词。按 `STYLE.md` 简化了报告措辞与段落结构，去掉生僻专业表达，保持实验数值、图表与理论依据不变。
 
 ## 需要审阅者留意
 

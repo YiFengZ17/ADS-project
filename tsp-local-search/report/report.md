@@ -9,103 +9,103 @@ Date: 2026-12-09
 
 ## Abstract
 
-We solve the planar Euclidean Traveling Salesman Problem (TSP) with two local search algorithms: Hill Climbing (HC) and Simulated Annealing (SA). Both algorithms share the same 2-opt neighborhood, where one move reverses a segment of the tour, so our tests compare only the search strategies. We also include a restarted Hill Climbing variant that uses the same number of move evaluations as SA. Across three city layouts (uniform, clustered and grid) with 50 to 500 cities, one hill climb finishes in under 5 ms but gets trapped in local optima that are 5% to 11% longer than our reference tours. Restarting HC helps on small inputs but still degrades as $n$ grows. SA takes roughly 10 to 13 times longer than restarted HC for the same move count, yet finds shorter tours in 564 of 630 paired runs and stays within 1.1% to 3.4% of the reference across all sizes up to 500 cities.
+We solve the Traveling Salesman Problem (TSP) on the 2D plane with two local search algorithms: Hill Climbing (HC) and Simulated Annealing (SA). Both algorithms use the same 2-opt move, which reverses one part of the tour, so our tests compare only how they search. We also test a restarted HC that tries the same number of moves as SA. On uniform, clustered and grid inputs with 50 to 500 cities, one hill climb finishes in under 5 ms, but gets stuck in tours that are 5% to 11% longer than our reference tours. Restarting HC helps when $n$ is small, yet gets worse as $n$ grows. SA takes 10 to 13 times longer than restarted HC for the same move count, but finds shorter tours in 564 of 630 paired runs and stays within 1.1% to 3.4% of the reference up to 500 cities.
 
 # Introduction
 
-A delivery driver or a drilling machine often needs to visit a set of locations and return to the start while traveling as little as possible. This is the Traveling Salesman Problem (TSP). We are given $n$ cities as points $(x_i, y_i)$ in the plane, with the Euclidean distance $\sqrt{(x_a - x_b)^2 + (y_a - y_b)^2}$ between every pair of cities $a$ and $b$. We want a tour, that is, an ordering of all $n$ cities visited once each and returning from the last city back to the first, whose total length is as small as possible.
+In the Traveling Salesman Problem (TSP), we are given $n$ cities as points $(x_i, y_i)$ on the 2D plane. The distance between two cities $a$ and $b$ is the straight-line (Euclidean) distance $\sqrt{(x_a - x_b)^2 + (y_a - y_b)^2}$. We want to find a tour: a loop that visits every city once and goes back from the last city to the first, with the smallest total length.
 
-Our program reads `n` on the first line and then `n` lines of integer coordinates `x y`. In its default output mode it prints the total length of the tour on the first line and the $n$ city indices (from $0$ to $n-1$) in visiting order on the second line. It also supports a statistics mode for timing and a trace mode that records the tour length as the search runs.
+Our program reads `n` on the first line and then `n` lines of integer coordinates `x y`. By default it prints the tour length on the first line, and the $n$ city indices (`0` to `n-1`) in visiting order on the second line. It also has a `stats` mode for timing and a `trace` mode that logs the tour length during the search.
 
-The hard part is that TSP is NP-hard [1, ch. 34], so no fast exact algorithm is known for general inputs. Checking every possible tour is out of the question even at the smallest size in our tests: for $n = 50$ cities, fixing the starting city and ignoring direction still leaves $(50 - 1)!/2 \approx 3.0 \times 10^{62}$ distinct tours. Instead of searching for a proven optimum, we use local search: start from a valid tour and repeatedly change a small part of it to find a short tour within acceptable time. This project implements Hill Climbing and Simulated Annealing on the same neighborhood and compares how they explore, escape local optima and converge.
+The hard part is that TSP is NP-hard [1, ch. 34], so we do not have a fast exact algorithm for large inputs. Trying every tour is impossible even at the smallest size we test: for $n = 50$ cities, fixing the start and ignoring direction still leaves $(50 - 1)!/2 \approx 3.0 \times 10^{62}$ tours. So instead of finding a proven best tour, we use local search: start from a random tour and keep making small changes to shorten it. In this project we write Hill Climbing and Simulated Annealing on the same move rule, and compare how they explore, get out of traps and converge.
 
 # Algorithm Specification
 
-## Tour Representation and the 2-opt Neighborhood
+## Tour and 2-opt Moves
 
-We store a tour as an array $t[0 \dots n-1]$ that is a permutation of $\{0, \dots, n-1\}$. City $t[i]$ connects to $t[(i+1)\bmod n]$. Before the search starts, we compute the Euclidean distance between every pair of cities and keep it in a flat $n \times n$ table `d`, so looking up any edge length takes $O(1)$ time.
+We store a tour as an array $t[0 \dots n-1]$ that holds each city $0, \dots, n-1$ once, with an edge from $t[i]$ to $t[(i+1)\bmod n]$. Before the search begins, we compute the distance between every pair of cities and save it in an $n \times n$ table `d`, so any edge length is looked up in $O(1)$ time.
 
-Both algorithms use the **2-opt** neighborhood [2]. A 2-opt move picks two non-adjacent edges $(t[i], t[i+1])$ and $(t[j], t[j+1])$ with $0 \le i < j < n$, removes them, and reconnects the two open paths the only other way that still forms a single cycle: $(t[i], t[j])$ and $(t[i+1], t[j+1])$. Reconnecting this way reverses the segment $t[i+1 \dots j]$. We skip trivial pairs where $j = i+1$ or $(i, j) = (0, n-1)$, because they share an endpoint and do not change the tour. That leaves $n(n-3)/2$ distinct 2-opt moves for $n \ge 4$.
+Both algorithms use **2-opt** moves [2]. A 2-opt move picks two edges $(t[i], t[i+1])$ and $(t[j], t[j+1])$ with $0 \le i < j < n$ that do not share a city, cuts them, and reconnects the two pieces the only other way that keeps one loop: $(t[i], t[j])$ and $(t[i+1], t[j+1])$. This simply reverses the part $t[i+1 \dots j]$ of the array. Pairs with $j = i+1$ or $(i, j) = (0, n-1)$ share a city and change nothing, so we skip them. That leaves $n(n-3)/2$ useful moves when $n \ge 4$.
 
-**Why 2-opt.** First, computing the change in length $\Delta$ needs only four table lookups:
+We choose 2-opt for two reasons. First, we can find the change in tour length $\Delta$ with only four lookups:
 
 $$\Delta(i, j) = d(t[i], t[j]) + d(t[i+1], t[j+1]) - d(t[i], t[i+1]) - d(t[j], t[j+1]),$$
 
-so evaluating a candidate move takes $O(1)$ time without recomputing the whole tour. Second, in the plane, if two edges cross each other, replacing them with the two non-crossing edges strictly shortens the tour by the triangle inequality; thus any tour that cannot be improved by a 2-opt move has no self-crossings.
+so checking one move takes $O(1)$ time instead of adding up all $n$ edges. Second, if two edges cross on the plane, replacing them with the two non-crossing edges always makes the tour shorter by the triangle inequality. So any tour that no 2-opt move can improve has no edge crossings.
 
-For example, consider four cities forming a square: $0=(0,0)$, $1=(10,10)$, $2=(10,0)$, $3=(0,10)$, in the crossing order $t = [0, 1, 2, 3]$ of length $20 + 20\sqrt{2} \approx 48.28$. The 2-opt move $(i=0, j=2)$ removes edges $(0,1)$ and $(2,3)$ (the two diagonals) and adds $(0,2)$ and $(1,3)$, reversing $t[1 \dots 2]$ to give $[0, 2, 1, 3]$ of length $40$. When applying a move we reverse whichever side of the cycle has fewer cities, $t[i+1 \dots j]$ or its complement, since reversing the complement produces the same undirected cycle in fewer swaps.
+For example, take four corners of a square: $0=(0,0)$, $1=(10,10)$, $2=(10,0)$, $3=(0,10)$, in the crossing order $t = [0, 1, 2, 3]$ of length $20 + 20\sqrt{2} \approx 48.28$. The 2-opt move $(i=0, j=2)$ cuts the two diagonals $(0,1)$ and $(2,3)$ and adds $(0,2)$ and $(1,3)$. Reversing $t[1 \dots 2]$ gives $[0, 2, 1, 3]$ of length $40$. When we apply a move in code, we reverse whichever side of the loop has fewer cities, $t[i+1 \dots j]$ or the rest of the loop, because both give the same tour and reversing the shorter side takes fewer swaps.
 
 ## Hill Climbing
 
-**Why.** Hill Climbing (HC) is the simplest greedy local search: it moves only to shorter tours and stops as soon as no single 2-opt move improves the tour.
+Hill Climbing (HC) is the simplest greedy search: it only accepts moves that make the tour shorter, and stops when no move helps.
 
-**How one climb works.** We start from a uniformly random permutation (Fisher–Yates shuffle) and use **first-improvement** scanning:
+We start from a random tour (Fisher–Yates shuffle) and scan for the first move that improves it:
 
-1. **Scan.** Loop over all non-trivial pairs $(i, j)$ in lexicographic order ($0 \le i < n-2$, $i+2 \le j < n$).
-2. **Accept.** Compute $\Delta(i, j)$. If $\Delta(i, j) < -\varepsilon$ (with $\varepsilon = 10^{-9}$ to avoid floating-point drift), apply the move immediately, update the tour length, and keep scanning.
-3. **Stop.** Repeat full scans until an entire pass over all $n(n-3)/2$ moves finds no improvement. The resulting tour is a 2-opt **local optimum**: no single 2-opt move can shorten it.
+1. **Scan.** Check every useful pair $(i, j)$ in order ($0 \le i < n-2$, $i+2 \le j < n$).
+2. **Accept.** Compute $\Delta(i, j)$. If $\Delta(i, j) < -\varepsilon$ (we use $\varepsilon = 10^{-9}$ to avoid floating-point noise), apply the move right away, update the tour length, and keep scanning.
+3. **Stop.** Repeat full scans until one whole scan finds no improving move. The tour is now a **local optimum**: no single 2-opt move can make it shorter.
 
-We choose first-improvement instead of best-improvement (which checks all $n(n-3)/2$ moves before making one change) because early in a random tour many edges cross, and accepting each fix at once removes crossings much faster.
+We take the first improving move we see instead of scanning all $n(n-3)/2$ pairs to pick the best one. Early in a random tour many edges cross, so fixing each crossing right away cleans up the tour much faster.
 
-**Restarted Hill Climbing.** A single hill climb stops early because it cannot undo bad choices. To compare HC and SA fairly under the same number of move evaluations, we also implement `hc-restart`: whenever a climb reaches a local optimum and move evaluations remain in the budget, we generate a new random tour and climb again, returning the shortest tour found across all climbs.
+A single hill climb stops early because it can never undo an early bad choice. To compare HC and SA with the same number of move checks, we also write `hc-restart`: whenever a climb stops and we still have move checks left in the budget, we build a new random tour and climb again, keeping the shortest tour we ever find.
 
 ## Simulated Annealing
 
-**Why.** Hill Climbing only goes downhill, so once it enters a valley whose bottom is not the global optimum, it is stuck. Simulated Annealing (SA) [3] borrows an idea from slow cooling of metals: at first, when the *temperature* $T$ is high, the search occasionally accepts a longer tour so it can climb out of shallow valleys; as $T$ drops toward zero, it accepts fewer uphill moves and settles into a deep valley.
+Hill Climbing only goes downhill, so once it falls into a valley that is not the best tour, it is stuck. Simulated Annealing (SA) [3] borrows an idea from slowly cooling metal. At the start, when the *temperature* $T$ is high, the search can sometimes accept a longer tour, which lets it climb out of a shallow valley. As $T$ cools down toward zero, worse moves become rare and the search settles into a deeper valley.
 
-**How our SA works.** Starting from a random tour, we run a fixed number of random 2-opt trials $M = F \cdot n^2$ (by default $F = 50$, so $M = 50n^2$):
+Starting from a random tour, our SA tries a fixed number of random 2-opt moves, $M = F \cdot n^2$ (with $F = 50$ by default, so $M = 50n^2$):
 
-1. **Choose the starting temperature.** Before the main loop, we sample $1{,}000$ random non-trivial 2-opt moves on the initial random tour without applying them, and compute the mean positive change $\bar{\Delta}_+$. We set $T_0 = \bar{\Delta}_+ / \ln(1 / 0.5)$ so that an average uphill move is accepted with probability $0.5$ at the start.
-2. **Propose and decide.** At each step, pick a non-trivial move $(i, j)$ uniformly at random and compute $\Delta = \Delta(i, j)$. Following the Metropolis rule [4], if $\Delta \le 0$ we always apply the move; if $\Delta > 0$ we draw $u \in [0, 1)$ uniformly and apply the move when $u < e^{-\Delta / T}$.
-3. **Track the best tour.** Because uphill moves can make the current tour worse, we keep a separate copy of the shortest tour seen at any step and return that copy at the end.
-4. **Cool down.** After every step we multiply $T$ by a constant factor $\alpha = (10^{-3})^{1/M}$, so the temperature decreases geometrically from $T_0$ to $T_{\text{end}} = 10^{-3} T_0$ over the $M$ steps.
+1. **Set the starting temperature.** Before the main loop, we try $1{,}000$ random 2-opt moves on the initial tour without changing it, and take the mean positive change $\bar{\Delta}_+$. We set $T_0 = \bar{\Delta}_+ / \ln(1/0.5)$ so that an average uphill move is accepted half of the time at the start.
+2. **Try a move.** Pick a random useful pair $(i, j)$ and compute $\Delta = \Delta(i, j)$. Using the Metropolis rule [4], if $\Delta \le 0$ we always accept it; if $\Delta > 0$ we draw a random number $u \in [0, 1)$ and accept it only when $u < e^{-\Delta / T}$.
+3. **Keep the best tour.** Because uphill moves can make the current tour worse, we save a copy of the shortest tour seen so far and return that copy at the end.
+4. **Cool down.** After each step we multiply $T$ by $\alpha = (10^{-3})^{1/M}$, so $T$ drops smoothly from $T_0$ to $T_{\text{end}} = 10^{-3} T_0$ over the $M$ steps.
 
-Setting $T_0$ from the input's own edge differences makes the schedule adapt automatically to different coordinate scales and city layouts without manual tuning per input.
+Choosing $T_0$ from the input itself means the same code works on different coordinate scales and city layouts without tuning $T_0$ by hand for each input.
 
 ## Correctness and Termination
 
-**Valid tour.** Both algorithms begin with a permutation of $\{0, \dots, n-1\}$. A 2-opt move only reverses a contiguous segment of the cyclic permutation, which keeps every city appearing exactly once. Therefore every intermediate and returned tour is a valid Hamiltonian cycle.
+Both algorithms start with a list containing each city $0 \dots n-1$ once. A 2-opt move only reverses one part of the loop, so no city is added or lost, and every tour we visit or print is a valid loop.
 
-**Exact length.** Our incremental formula $\Delta(i, j)$ subtracts the two removed edges and adds the two new edges; all other $n-2$ edges stay untouched (their direction flips on the reversed segment, which does not change symmetric Euclidean distances). At the end of each run we recompute the printed length directly from the final tour array to avoid accumulated rounding error.
+Our formula for $\Delta(i, j)$ removes two old edges and adds two new ones; the other $n-2$ edges stay the same (their direction flips inside the reversed part, which does not change Euclidean distance). At the end of each run we still add up all $n$ edges from scratch to print the exact length without rounding drift.
 
-**Termination and local optimality.** In Hill Climbing, every accepted move reduces the tour length by more than $\varepsilon = 10^{-9}$, and a tour length is bounded below by $0$, so the loop must terminate in finitely many steps. When one climb finishes without hitting a budget limit, the last pass checked every non-trivial pair $(i, j)$ and found $\Delta(i, j) \ge -\varepsilon$, so the output is guaranteed to be a 2-opt local optimum. Simulated Annealing runs for exactly $M$ steps and always terminates; however, because it samples moves at random rather than scanning all pairs, its returned tour is not guaranteed to be a 2-opt local optimum when $T_{\text{end}}$ is still positive or a few improving pairs were not sampled near the end.
+In Hill Climbing, every accepted move shortens the tour by more than $\varepsilon = 10^{-9}$, and the length can never go below $0$, so the climb must stop in finitely many steps. When a climb stops on its own, the last full scan checked every useful pair $(i, j)$ and found $\Delta(i, j) \ge -\varepsilon$, so the answer is always a 2-opt local optimum. Simulated Annealing runs for $M$ steps and always stops. However, because it picks moves at random instead of checking every pair, its final tour is not guaranteed to be a local optimum if $T_{\text{end}}$ is still a bit warm or if a few good pairs were missed near the end.
 
 # Testing Results
 
 ## Method
 
-We tested on Ubuntu 24.04.4 LTS with an AMD Ryzen 7 H 255 CPU, GCC 13.3.0 (`g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic`), and Python 3.12. We also compiled once with AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`) to check for memory and undefined-behavior bugs.
+We ran all tests on Ubuntu 24.04.4 LTS with an AMD Ryzen 7 H 255 CPU, GCC 13.3.0 (`g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic`), and Python 3.12. We also compiled once with AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`) to catch memory or undefined-behavior bugs.
 
-Our checker (`scripts/check.py`) verifies every output tour independently: it checks that the output is a permutation of $0 \dots n-1$, recomputes the Euclidean tour length from scratch to match the printed length, checks that `hc` always stops at a 2-opt local optimum, checks that no algorithm ever returns a tour shorter than a known optimum, and checks the `stats` counters. For small inputs it also runs step-by-step Python rewrites of `hc`, `hc-restart` and `sa` using the same `mt19937_64` random stream and requires identical tours and move counters.
+Our Python checker (`scripts/check.py`) tests every output independently. It checks that the tour visits each city $0 \dots n-1$ once, recomputes the length from scratch to match the printed number, checks that `hc` stops at a 2-opt local optimum, checks that no tour is shorter than a known best length, and verifies the counters in `stats` mode. On small inputs it also runs Python copies of `hc`, `hc-restart` and `sa` with the same `mt19937_64` random stream and checks that they produce the exact same tours and counts.
 
 ## Correctness Tests
 
 | Test group (count) | Result | Purpose |
 | --- | --- | --- |
-| Hand-made cases (8) | PASS | Known optima worked out by hand: 1 city, 2 cities, 3-4-5 triangle, crossing square, all identical points, 12-city convex polygon, 10 cities on a line, and a $4 \times 4$ grid. |
-| Random small inputs (400) | PASS | $n \le 30$ with coordinate spans from $1$ to $10^9$ (including duplicate cities and ties); exact match with Python rewrites, and brute-force check on all 114 cases with $n \le 8$. |
-| Generated inputs (45) | PASS | All three generator types (`uniform`, `cluster`, `grid`) for $n \in \{4, 10, 50, 100, 200\}$, 3 seeds each; valid tours and grid length $\ge 100n$. |
-| Large inputs (6) | PASS | $n = 500$ (default SA budget) and $n = 2{,}000$ (short budget) across all three types; valid tours and grid lower bound. |
-| Bad inputs and arguments (15) | PASS | Empty input, $n \le 0$, $n > 2{,}000$, missing coordinates, non-numeric tokens, trailing garbage, out-of-range coordinates, and invalid CLI flags must all exit with an error. |
-| Generator check (19) | PASS | `code/gen.cpp` must produce the exact same input as a Python reference of `mt19937_64` across compilers, and reject invalid arguments (such as odd grid sizes). |
+| Hand-made cases (8) | PASS | Small cases with answers worked out by hand: 1 city, 2 cities, 3-4-5 triangle, crossing square, all points the same, 12-city polygon, 10 cities on a line, and a $4 \times 4$ grid. |
+| Random small inputs (400) | PASS | $n \le 30$ with coordinate ranges from $1$ to $10^9$ (including repeated points); exact match with Python copies, plus brute-force check on all 114 cases with $n \le 8$. |
+| Generated inputs (45) | PASS | All three layouts (`uniform`, `cluster`, `grid`) for $n \in \{4, 10, 50, 100, 200\}$, 3 seeds each; valid tours and grid length $\ge 100n$. |
+| Large inputs (6) | PASS | $n = 500$ (default SA budget) and $n = 2{,}000$ (short budget) for all three layouts; valid tours and grid lower bound. |
+| Bad inputs and flags (15) | PASS | Empty input, $n \le 0$, $n > 2{,}000$, missing or bad numbers, extra text, out-of-range coordinates, and bad command-line flags must exit with an error. |
+| Generator check (19) | PASS | `code/gen.cpp` must match a Python copy of `mt19937_64` byte for byte, and reject bad arguments such as odd grid sizes. |
 
-All 493 cases pass. On the 114 random inputs with $n \le 8$ where we compute the exact optimum by brute force, `hc` reaches the optimum in 109 cases, `hc-restart` in all 114, and `sa` (with a tiny test budget of $1$ to $5 \cdot n^2$ steps) in 108 cases. Under AddressSanitizer and UndefinedBehaviorSanitizer, we run the quick subset of 111 cases and get zero errors.
+All 493 cases pass. On the 114 random inputs with $n \le 8$ where brute force gives the exact optimum, `hc` hits it in 109 cases, `hc-restart` in all 114, and `sa` (with a small test budget of $1$ to $5 \cdot n^2$ moves) in 108 cases. Under the sanitizers we run 111 smaller cases and see no errors.
 
 ## Test Data
 
-All test inputs for the experiments come from our generator `code/gen.cpp`, which takes `n type seed` and prints $n$ integer city coordinates in $[0, 10000]^2$. It avoids `uniform_int_distribution` so any compiler produces the same input for the same arguments. The three layouts are:
+All test inputs for our experiments come from `code/gen.cpp`. It takes `n type seed` and prints $n$ integer points in $[0, 10000]^2$. We avoid `uniform_int_distribution` so GCC and Clang generate the exact same input for the same arguments. The three layouts are:
 
-1. **uniform**: each city's $x$ and $y$ are drawn uniformly at random from $[0, 10000]$.
-2. **cluster**: we place $k = \lfloor n / 50 \rfloor + 2$ cluster centers in $[400, 9600]^2$ and sample each city around a random center using the average of two uniform offsets in $[-400, 400]$. This creates tight groups of cities separated by long gaps, similar to towns along a highway.
-3. **grid**: we arrange $n$ cities on a rectangular grid of spacing $100$ whose side lengths are as square as possible with at least one even side, then shuffle their input order. Because every city is at distance at least $100$ from its nearest neighbor and an even-sided grid admits a snake-like cycle of unit steps, the exact optimal tour length is $OPT = 100n$.
+1. **uniform**: each city gets random $x$ and $y$ in $[0, 10000]$.
+2. **cluster**: we pick $k = \lfloor n / 50 \rfloor + 2$ centers in $[400, 9600]^2$ and place each city near a random center (using the average of two random offsets in $[-400, 400]$). This makes tight groups of cities with long roads between them.
+3. **grid**: we put $n$ cities on a rectangular grid with spacing $100$ (as close to a square as possible, with at least one even side) and shuffle their order. Because every neighbor is at least $100$ away and an even-sided grid has a simple snake loop of step $100$, the shortest tour has length exactly $OPT = 100n$.
 
-For `grid` inputs we measure solution quality directly as the percentage gap above $OPT = 100n$. For `uniform` and `cluster` inputs $OPT$ is unknown for $n \ge 50$, so we measure the percentage gap above a **reference tour** $L_{\text{ref}}$, defined as the shortest tour found across all normal runs plus two extra long SA runs ($500n^2$ steps each) per input.
+For `grid` inputs we measure quality by the percent gap above $OPT = 100n$. For `uniform` and `cluster` inputs we do not know $OPT$ when $n \ge 50$, so we measure the percent gap above a **reference tour**: the shortest tour found by any normal run or by two extra long SA runs ($500n^2$ steps each) on that input.
 
 ## Run Time and Solution Quality
 
-We test seven sizes $n \in \{50, 100, 150, 200, 300, 400, 500\}$ across all three layouts, with 3 generated inputs per layout and size. On each input, each algorithm runs 1 warmup (`seed` 0) followed by 10 measured runs (`seed` 1 to 10). Timing covers only the search itself—not program start-up, input reading, or building the distance table—and the timed runs execute sequentially one at a time. For each layout and size we report the median across the 3 inputs of the per-input median time, and the mean gap over all 30 runs.
+We test seven sizes $n \in \{50, 100, 150, 200, 300, 400, 500\}$ on all three layouts, with 3 inputs per layout and size. On each input, each algorithm runs 1 warmup (`seed` 0) and then 10 measured runs (`seed` 1 to 10). We time only the search itself, not program start-up, reading input, or filling the distance table, and run the timed tests one at a time. Table 1 lists the median over the 3 inputs of the per-input median time, and the mean gap over all 30 runs.
 
-**Table 1.** Median run time (ms) and mean gap to reference (%) across 3 inputs $\times$ 10 seeds per setting. For `grid`, the reference is the exact optimum $100n$.
+**Table 1.** Median run time (ms) and mean gap to reference (%) over 3 inputs $\times$ 10 seeds per setting. For `grid`, the reference is the exact optimum $100n$. `HC-r` is restarted HC.
 
 | Layout | Algo / Metric | $n=50$ | $n=100$ | $n=150$ | $n=200$ | $n=300$ | $n=400$ | $n=500$ |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -128,17 +128,17 @@ We test seven sizes $n \in \{50, 100, 150, 200, 300, 400, 500\}$ across all thre
 | grid | HC-r gap (%) | 1.88 | 3.19 | 3.98 | 4.46 | 5.23 | 5.31 | 5.64 |
 | grid | SA gap (%) | 1.05 | 1.33 | 1.12 | 1.74 | 1.48 | 1.59 | 1.72 |
 
-Figures 1 and 2 plot the run time (log scale on the vertical axis) and the percentage gap against $n$, with error bars showing the smallest and largest value across all 30 runs at each size.
+Figures 1 and 2 show the run time (log y-axis) and the gap against $n$. The error bars go from the smallest to the largest value across all 30 runs.
 
 ![Median run time against the number of cities n (log y-axis), one panel per layout](../figures/time.pdf)
 
 ![Mean gap to reference (%) against n, one panel per layout; error bars show min to max](../figures/quality.pdf)
 
-To inspect convergence speed directly, Figure 3 shows two views on `uniform` data with $n = 200$: on the left, the gap to reference during one single run (`seed = 1`) against the number of moves tried; on the right, the final mean gap (over 3 inputs $\times$ 5 seeds) when we vary the move-budget factor $F \in \{1, 3, 10, 25, 50, 150\}$.
+Figure 3 shows convergence on `uniform` data with $n = 200$. The left panel tracks one single run (`seed = 1`) as moves are tried; the right panel shows the final mean gap (over 3 inputs $\times$ 5 seeds) when we change the budget factor $F \in \{1, 3, 10, 25, 50, 150\}$.
 
 ![Left: search progress in one run (log-log); right: final gap against move budget (n = 200, uniform)](../figures/convergence.pdf)
 
-Figure 4 illustrates the geometric difference on a 100-city uniform input (`seed = 1`). Both tours have zero edge crossings, yet Hill Climbing is trapped with long awkward detours, whereas SA untangles the global shape and saves 2,362 units (3.1%).
+Figure 4 shows two tours on the same 100-city `uniform` input (`seed = 1`). Neither tour has any crossing edges, yet HC keeps several awkward detours, while SA finds a cleaner loop and saves 2,362 units (3.1%).
 
 ![Tours found on the same 100-city uniform input by one hill climb (left) and SA (right)](../figures/tours.pdf)
 
@@ -146,63 +146,63 @@ Figure 4 illustrates the geometric difference on a 100-city uniform input (`seed
 
 ## Time and Space Complexity
 
-**Space complexity.** Both algorithms store the $n$ coordinates, the $n \times n$ distance table, and the current tour (plus a copy of the best tour in SA and `hc-restart`). Total space is $O(n^2)$ due to the distance table, and the auxiliary working space during each update is $O(1)$.
+Both algorithms store the $n$ points, the $n \times n$ distance table, and the tour (plus one copy of the best tour in SA and `hc-restart`). So total space is $O(n^2)$ from the distance table, and extra working space per move is $O(1)$.
 
-**Time complexity.** Precomputing the distance table takes $O(n^2)$ time. In both algorithms, evaluating one 2-opt move takes $O(1)$ time, while applying an accepted move reverses at most $\lfloor n/2 \rfloor$ cities, taking $O(n)$ time.
+Filling the distance table takes $O(n^2)$ time. Checking one 2-opt move takes $O(1)$ time, and applying an accepted move reverses at most $\lfloor n/2 \rfloor$ cities, which takes $O(n)$ time.
 
-For **Hill Climbing**, one full scan evaluates $n(n-3)/2 = \Theta(n^2)$ moves. In the worst case, 2-opt hill climbing on Euclidean instances can require an exponential number of improving moves before reaching a local optimum [5]. In practice on our random inputs, however, a single climb accepts only $O(n)$ moves (about $124$ at $n=50$, $771$ at $n=200$, and $2{,}361$ at $n=500$ on `uniform`) and needs only $6$ to $10$ scans, so its measured time grows roughly like $O(n^2)$: going from $n=100$ to $n=500$ ($25\times$ larger $n^2$) increases `uniform` HC time from $0.243$ ms to $4.82$ ms ($20\times$).
+For **Hill Climbing**, each full scan checks $n(n-3)/2 = \Theta(n^2)$ moves. In the worst case, 2-opt hill climbing on 2D points can take an exponential number of steps [5]. On our random inputs, however, one climb only accepts $O(n)$ moves ($124$ at $n=50$, $771$ at $n=200$, and $2{,}361$ at $n=500$ on `uniform`) and finishes in $6$ to $10$ scans. So in practice HC grows close to $O(n^2)$: from $n=100$ to $n=500$ ($25\times$ larger $n^2$), `uniform` HC time grows from $0.243$ ms to $4.82$ ms ($20\times$).
 
-For **Simulated Annealing**, the loop performs exactly $M = F \cdot n^2$ move evaluations plus $1{,}000$ warm-up samples. Let $A$ be the number of accepted moves; each accepted move costs $O(n)$, so the total time is $O(M + A \cdot n) = O(F n^3)$ in the worst case (if a constant fraction of all moves are accepted). In our runs on `uniform`, SA accepts roughly $9\%$ of all proposed moves across every size ($11{,}160$ of $126{,}000$ at $n=50$ and $1.14 \times 10^6$ of $1.25 \times 10^7$ at $n=500$), and its time grows by $18.5\times$ from $n=100$ ($40.9$ ms) to $n=500$ ($756$ ms)—between $n^2$ ($25\times$) and $n^3$ ($125\times$), because small reversals dominate near the end while evaluation overhead is $O(n^2)$.
+For **Simulated Annealing**, the loop checks $M = F \cdot n^2$ moves plus $1{,}000$ warm-up checks. If $A$ moves are accepted, the total time is $O(M + A \cdot n)$, which is $O(F n^3)$ in the worst case. On `uniform` data, SA accepts about $9\%$ of all tries at every size ($11{,}160$ of $126{,}000$ at $n=50$ and $1.14 \times 10^6$ of $1.25 \times 10^7$ at $n=500$). Its time grows $18.5\times$ from $n=100$ ($40.9$ ms) to $n=500$ ($756$ ms), which is close to $O(n^2)$ because many late reversals are short and move checks take most of the time.
 
-**Why SA is 10 to 13 times slower than restarted HC for the same move count.** At $n=500$ (`uniform`), both `hc-restart` and `sa` evaluate exactly $12.501 \times 10^6$ moves, yet `hc-restart` finishes in $59.1$ ms while `sa` takes $756$ ms. Three implementation-level costs explain this gap:
+**Why SA is 10 to 13 times slower than `hc-restart` for the same move count.** At $n=500$ (`uniform`), both `hc-restart` and `sa` check $12.501 \times 10^6$ moves, yet `hc-restart` takes $59.1$ ms while `sa` takes $756$ ms. Three things explain this:
 
-1. **Far more tour reversals.** During the hot phase, SA accepts $1.14 \times 10^6$ moves, compared with only $32{,}562$ accepted moves in `hc-restart`—**35 times** more $O(n)$ array reversals.
-2. **Per-move math and randomness.** Each SA step generates random indices, draws a uniform float, and computes `exp(-delta / T)` on uphill moves, whereas HC uses simple nested integer loops with no random calls or transcendental math.
-3. **Cache locality.** HC scans `(i, j)` sequentially along the tour array, while SA jumps to random pairs on every step.
+1. **Many more reversals.** While $T$ is high, SA accepts $1.14 \times 10^6$ moves, while `hc-restart` accepts only $32{,}562$. That is 35 times more $O(n)$ array reversals.
+2. **Extra work per move.** SA has to draw random numbers and compute `exp(-delta / T)` on uphill moves, whereas HC only runs two simple integer loops.
+3. **Memory access.** HC scans the tour array in order, while SA jumps to random positions on every step.
 
-## Neighborhood Exploration Strategies
+## How the Two Algorithms Explore the Neighborhood
 
-Even though both algorithms share the exact same 2-opt moves, they explore the neighborhood in completely different ways.
+Even though both algorithms use the same 2-opt moves, they walk through the neighborhood very differently.
 
-**Deterministic scan vs. random sampling.** Hill Climbing scans all $n(n-3)/2$ pairs systematically and never skips a pair. This guarantees that when it stops, no improving 2-opt move remains anywhere in the tour: in our tests, 100% of single HC runs (and 97%–100% of `hc-restart` runs) end at a strict 2-opt local optimum. In contrast, SA samples moves at random. When $n$ is large, some improving moves may never be picked during the cold tail, or $T_{\text{end}}$ may still allow tiny fluctuations. On `uniform` at $n=500$, 67% of SA runs end at a 2-opt local optimum; on `grid`, 97% do; on `cluster`, 0% do, because inter-cluster edges are much longer than intra-cluster edges, so $T_0$ (and hence $T_{\text{end}} = 10^{-3} T_0$) remains warm relative to short local edges inside a cluster.
+Hill Climbing scans all $n(n-3)/2$ pairs in order and never misses a pair. So when a climb stops, we know no improving 2-opt move exists anywhere: in our tests, 100% of `hc` runs (and 97% to 100% of `hc-restart` runs) end at a local optimum. SA picks moves at random, so when $n$ is large it can miss a few small improvements near the end. At $n=500$, 67% of SA runs on `uniform` and 97% on `grid` end at a 2-opt local optimum, while on `cluster` 0% do. In `cluster` data, roads between clusters are much longer than roads inside a cluster, so $T_0$ is large and $T_{\text{end}} = 10^{-3} T_0$ is still slightly warm for tiny moves inside a cluster.
 
-**Immediate commitment vs. exploration.** First-improvement HC greedily commits to whichever shortening move appears first in index order. This quickly removes crossings, but locks in the tour's large-scale shape early based on the accidental initial permutation. SA resists locking in early: while $T$ is high, it freely breaks and reforms long edges, exploring many global shapes before committing to local details.
+HC also locks in its global shape early. Because it takes the first shorter move it sees, it removes crossings quickly, but the rough outline of the tour depends heavily on the random start. SA does not lock in right away: while $T$ is high it keeps breaking and rebuilding long edges, so it tries many global shapes before settling down.
 
-## Mechanisms to Escape Local Optima
+## How They Escape Local Optima
 
-The biggest behavioral difference between the two algorithms is how they react once no single 2-opt move can improve the current tour.
+The main difference between the two algorithms is what happens when no single 2-opt move can shorten the tour.
 
-**Single HC has no escape.** Once a climb finishes, the tour has no crossings, yet it can still have inefficient detours (as in Figure 4, left) that require temporarily lengthening the tour—or changing three or more edges at once—to fix. Because HC refuses every move with $\Delta \ge 0$, it stops immediately. As a result, its mean gap on `uniform` stays between $7.4\%$ and $11.4\%$, and it never finds the exact optimum on any of the 210 `grid` runs.
+Single **HC** has no way out. As Figure 4 shows, a tour with no crossings can still have long detours that need a temporary worse step (or changing three edges at once) to fix. Since HC rejects every move with $\Delta \ge 0$, it stops right there. Its mean gap on `uniform` stays between $7.4\%$ and $11.4\%$, and it never reaches the exact optimum in any of the 210 `grid` runs.
 
-**Random restarts vs. thermal jumps.** Restarted HC escapes a local optimum by throwing away the entire tour and starting over from a fresh random permutation. At small $n$ this works reasonably well: at $n=50$ (`uniform`), `hc-restart` cuts the mean gap from $7.38\%$ to $2.34\%$, nearly matching SA ($2.08\%$). However, as $n$ grows, the number of poor local optima grows rapidly while the fixed $50n^2$ budget buys fewer independent climbs (about $20$ climbs at $n=50$, dropping to $13$ climbs at $n=500$ on `uniform`). Consequently, `hc-restart`'s gap climbs steadily with $n$: from $2.34\%$ to $8.31\%$ on `uniform`, $0.29\%$ to $5.17\%$ on `cluster`, and $1.88\%$ to $5.64\%$ on `grid`.
+**Restarted HC** tries to escape by throwing the whole tour away and climbing again from a new random start. When $n$ is small this helps a lot: at $n=50$ (`uniform`), it cuts the mean gap from $7.38\%$ to $2.34\%$, almost matching SA ($2.08\%$). However, as $n$ grows there are far more poor local optima, and the same $50n^2$ budget buys fewer climbs (about 20 climbs at $n=50$, but only 13 at $n=500$ on `uniform`). So `hc-restart` gets steadily worse with $n$: its gap rises from $2.34\%$ to $8.31\%$ on `uniform`, $0.29\%$ to $5.17\%$ on `cluster`, and $1.88\%$ to $5.64\%$ on `grid`.
 
-SA escapes local optima **without** discarding good parts of the tour. By accepting uphill moves with probability $e^{-\Delta/T}$, it makes small detours to climb over energy barriers and reorganize medium-scale clusters of edges while keeping the rest of the tour intact. Because it builds continuously on its previous work, SA's gap barely grows with $n$: at $n=500$ it achieves $2.74\%$ on `uniform`, $1.42\%$ on `cluster`, and $1.72\%$ on `grid`. Across all 630 paired runs in Table 1, SA beats `hc-restart` in **564 runs (89.5%)**, and on `grid` it hits the exact optimum $100n$ in 18 runs ($13$ at $n=50$, $3$ at $n=100$, $2$ at $n=150$), versus only 1 run for `hc-restart` and 0 for single HC.
+**SA** climbs out of traps without throwing away the good parts of the tour. Accepting a worse move with chance $e^{-\Delta/T}$ lets it make a small detour to rearrange a bad region while keeping the rest of the tour intact. Because it builds on its progress instead of starting over, its gap barely grows with $n$: at $n=500$ it stays at $2.74\%$ (`uniform`), $1.42\%$ (`cluster`), and $1.72\%$ (`grid`). Across all 630 paired runs in Table 1, SA beats `hc-restart` in **564 runs (89.5%)**. On `grid`, SA hits the exact optimum $100n$ in 18 runs ($13$ at $n=50$, $3$ at $n=100$, $2$ at $n=150$), while `hc-restart` hits it only once and single HC never does.
 
-## Convergence Speed and Effect of Move Budget
+## Convergence Speed and Move Budget
 
-Figure 3 reveals a clear crossover in convergence speed.
+Figure 3 shows that HC is faster at first, while SA wins once the budget is large enough.
 
-**Early convergence (HC wins).** In the left panel (`n = 200`, `uniform`), HC drops from $881\%$ gap to $11.0\%$ gap in $1.18 \times 10^5$ moves and terminates at the orange square (while `hc-restart` reaches $7.5\%$ and SA finishes at $3.6\%$). During those same first $10^5$ moves, SA is still in its hot phase: the light-blue current-tour curve bounces around $600\%$–$700\%$ gap because uphill moves are accepted almost as often as downhill ones. Consistently, in the right panel, when the budget is tiny ($F = 1$ or $F = 3$, i.e., $4 \times 10^4$ or $1.2 \times 10^5$ moves), `hc-restart` beats SA ($25.35\%$ vs. $32.14\%$, and $9.88\%$ vs. $12.06\%$), because SA cools too abruptly or spends too much of a tiny budget wandering uphill.
+In the left panel (`n = 200`, `uniform`), HC drops from $881\%$ gap to $11.0\%$ in $1.18 \times 10^5$ moves and stops at the orange square (where `hc-restart` later reaches $7.5\%$ and SA reaches $3.6\%$). During those first $10^5$ moves, SA is still hot: the light-blue current curve bounces around $600\%$ to $700\%$ gap because uphill moves happen almost as often as downhill ones. In the right panel, when the budget is tiny ($F = 1$ or $F = 3$, at most $1.2 \times 10^5$ moves), `hc-restart` beats SA ($25.35\%$ vs. $32.14\%$, and $9.88\%$ vs. $12.06\%$), because SA spends too much of a tiny budget wandering uphill.
 
-**Late convergence (SA wins).** After $10^5$ moves, `hc-restart` gains very little from extra restarts: its mean gap falls only from $8.62\%$ at $F = 10$ to $5.45\%$ at $F = 150$, and on average it finds its best tour halfway through the run (fraction $0.49$–$0.58$ of total evaluations), because every restart is an independent draw from the same distribution of local optima. SA behaves the opposite way: once $T$ cools into the productive range (between $3 \times 10^5$ and $1.5 \times 10^6$ moves in Figure 3, left), its tour length plunges steeply past both HC curves and keeps improving late into the run (its best tour is found at fraction $0.83$–$0.99$ of the run for $n \ge 200$). On the budget curve, SA overtakes `hc-restart` by $F = 10$ ($6.39\%$ vs. $8.62\%$) and continues dropping down to $1.25\%$ at $F = 150$.
+After $10^5$ moves, `hc-restart` improves very slowly: its mean gap only drops from $8.62\%$ at $F = 10$ to $5.45\%$ at $F = 150$. On average it finds its best tour about halfway through the run (fraction $0.49$ to $0.58$), because each restart is an independent try. SA does the opposite: once $T$ cools into the middle range ($3 \times 10^5$ to $1.5 \times 10^6$ moves in Figure 3, left), the tour drops steeply past both HC curves and keeps improving near the end (finding its best tour at fraction $0.83$ to $0.99$ for $n \ge 200$). On the right panel, SA passes `hc-restart` by $F = 10$ ($6.39\%$ vs. $8.62\%$) and falls to $1.25\%$ at $F = 150$.
 
 ## Effect of City Layout
 
-The three layouts highlight how problem structure shapes both algorithms:
+The three layouts affect the two algorithms in different ways:
 
-- **Uniform** has the widest gaps for all methods ($11.43\%$ HC, $8.31\%$ HC-restart, $2.74\%$ SA at $n=500$), because cities have no natural grouping and many global orderings look locally plausible.
-- **Cluster** is easiest in relative gap ($1.42\%$ SA at $n=500$), because bad edges connecting distant clusters are huge and quickly removed by 2-opt. Yet once cities are grouped into clusters, HC still struggles to optimize the order in which clusters are visited ($8.58\%$ gap at $n=500$), whereas SA arranges the inter-cluster path cleanly even though its intra-cluster edges are not fully polished.
-- **Grid** has many equal-length edges and long straight corridors, creating countless *staircase* local optima with extra diagonal steps of length $\sqrt{2} \cdot 100$ instead of $100$. Single HC gets stuck with roughly $6\%$–$7\%$ extra length across all sizes, while SA keeps the true optimality gap below $1.74\%$ up to $n = 500$.
+- **Uniform** has the largest gaps for every method ($11.43\%$ HC, $8.31\%$ HC-r, $2.74\%$ SA at $n=500$), because the cities have no clear groups and many different global loops look fine locally.
+- **Cluster** gives the smallest relative gaps ($1.42\%$ SA at $n=500$), because long edges jumping back and forth between clusters are easy for 2-opt to remove. Even so, HC often visits the clusters in a poor order ($8.58\%$ gap at $n=500$), while SA orders the clusters well even if a few tiny edges inside clusters are not finished.
+- **Grid** has many equal distances and straight lines, which create lots of *staircase* traps with diagonal steps of length $100\sqrt{2}$ instead of $100$. Single HC stays $6\%$ to $7\%$ above $OPT$, whereas SA stays within $1.74\%$ of $OPT$ at every size up to $n = 500$.
 
 ## Limitations and Improvements
 
-1. **Unpolished SA endpoints on clustered inputs.** Because SA samples moves randomly and stops at $T_{\text{end}} = 10^{-3} T_0$, its returned tour is not always a 2-opt local optimum—especially on `cluster` inputs where small intra-cluster edges stay warm relative to $T_0$. Running one fast deterministic HC pass (taking $<5$ ms) at the end of SA would remove all remaining 2-opt crossings and short detours at negligible cost.
-2. **Slow random search over all $n(n-3)/2$ pairs.** As $n$ grows, most random 2-opt pairs connect far-apart cities and are almost always rejected once $T$ is low. Restricting candidate moves to each city's $k$ nearest neighbors (a candidate list) would focus evaluations on promising local edges and greatly speed up SA.
-3. **Reference quality for non-grid inputs.** For `uniform` and `cluster` inputs we measure gaps against our best long SA run rather than a proven exact optimum, so the true optimality gaps on those two layouts may be slightly larger than reported.
+1. SA stops at $T_{\text{end}} = 10^{-3} T_0$ and picks moves at random, so on `cluster` inputs it often leaves small improving 2-opt moves inside clusters. Running one quick HC scan (under 5 ms) right after SA would clean these up at almost no cost.
+2. When $n$ is large, most random 2-opt pairs join cities that are far apart and are rejected once $T$ is low. Only trying moves between each city and its $k$ nearest neighbors would waste far fewer tries and make SA much faster.
+3. On `uniform` and `cluster` inputs we compare against our best long SA run instead of the true optimum, so the real gaps on those two layouts may be slightly higher.
 
 # Conclusion
 
-We implemented Hill Climbing (single climb and restarted) and Simulated Annealing for the planar Traveling Salesman Problem on a shared 2-opt neighborhood, and tested them on uniform, clustered and grid inputs from 50 to 500 cities. Hill Climbing converges in a few milliseconds by scanning moves deterministically and accepting every improvement, but it cannot undo early mistakes and gets stuck $5\%$ to $11\%$ above our references; restarting it helps on small instances and tight budgets, yet still degrades as $n$ increases. Simulated Annealing runs 10 to 13 times slower than restarted Hill Climbing for the same move count due to frequent tour reversals, random sampling and `exp` evaluations, and converges late in the schedule, but its probabilistic uphill moves let it escape local optima without losing global structure—achieving shorter tours in 89.5% of paired runs and staying within $1.7\%$ of the exact optimum on 500-city grids.
+We implemented Hill Climbing (one climb and with restarts) and Simulated Annealing for 2D TSP using the same 2-opt moves, and tested them on uniform, clustered and grid inputs from 50 to 500 cities. Hill Climbing finishes in a few milliseconds by scanning moves in order, but gets stuck $5\%$ to $11\%$ above our references; restarting it helps on small inputs and tiny budgets, yet still gets worse as $n$ grows. Simulated Annealing is 10 to 13 times slower than restarted HC for the same move count because it accepts many more reversals and computes `exp` on random moves, and it converges late in the run. However, allowing uphill moves lets it escape traps without throwing away the tour, so it beats restarted HC in 89.5% of paired runs and stays within $1.7\%$ of the exact optimum on 500-city grids.
 
 # References
 
@@ -234,4 +234,4 @@ YuJie Sun
 
 # Source Code Appendix
 
-The source code is in the `code/` folder of the submission. `code/main.cpp` implements the 2-opt neighborhood (`move_delta`, `apply_move`, `is_local_optimum`), Hill Climbing (`climb`, `hill_climbing`), restarted Hill Climbing (`hill_climbing_restart`), and Simulated Annealing (`simulated_annealing`), along with `tour`, `stats`, and `trace` output modes in `main`. `code/gen.cpp` is the portable test data generator for the `uniform`, `cluster`, and `grid` layouts. The `README.md` shows how to compile and run them.
+The source code is in the `code/` folder of the submission. `code/main.cpp` holds the 2-opt helpers (`move_delta`, `apply_move`, `is_local_optimum`), Hill Climbing (`climb`, `hill_climbing`), restarted Hill Climbing (`hill_climbing_restart`), and Simulated Annealing (`simulated_annealing`), plus the `tour`, `stats`, and `trace` modes in `main`. `code/gen.cpp` is the test data generator for `uniform`, `cluster`, and `grid` inputs. The `README.md` shows how to compile and run them.
