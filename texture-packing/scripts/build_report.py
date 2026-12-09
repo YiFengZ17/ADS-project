@@ -25,8 +25,14 @@ def text_latex(text):
         elif re.fullmatch(r'(?:O|Θ)\([^()]+\)', value):
             result.append('$' + value.replace('Θ', r'\Theta').replace('log ', r'\log ') + '$')
         else:
-            result.append(escape(value))
+            result.append(english_quotes(escape(value)))
     return ''.join(result)
+
+def english_quotes(text):
+    # ctex treats “ ” as Chinese punctuation (full width, eats spaces), and a straight " prints
+    # as a straight mark, so all double quotes become TeX quotes.
+    text = text.replace('“', '``').replace('”', "''")
+    return re.sub(r'"([^"]*)"', r"``\1''", text)
 
 def inline(tokens):
     result = []
@@ -117,7 +123,8 @@ def convert(markdown):
             widths = [1/columns]*columns
             if columns == 2: widths = [.25, .75]
             if columns == 3: widths = [.27, .1, .63]  # short PASS column, wide purpose column
-            spec = ''.join(r'>{\raggedright\arraybackslash}p{' + str(round(.87*w, 4)) + r'\linewidth}' for w in widths)
+            share = .87 if columns < 8 else .85  # wide tables need more room for the column gaps
+            spec = ''.join(r'>{\raggedright\arraybackslash}p{' + str(round(share*w, 4)) + r'\linewidth}' for w in widths)
             body.append(r'\Needspace{' + str(min(32, 1.5*len(rows)+2)) + r'\baselineskip}')
             body.append(r'\begin{longtable}{' + spec + '}' + '\n' + r'\toprule')
             for n, row in enumerate(rows):

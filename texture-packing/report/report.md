@@ -5,11 +5,11 @@ Reviewer: YiFeng Zheng
 
 Group number: 17
 
-Date: 2026-11-25
+Date: 2026-12-09
 
 ## Abstract
 
-We pack $n$ rectangular textures into a strip of fixed width $W$ and try to keep the height small. Our algorithm is First-Fit Decreasing-Height (FFDH): sort the textures from tall to short and put each one on the lowest "level" where it still fits. With a small tree over the levels it runs in $O(n\log n)$ time, and its height is at most $1.7\cdot OPT+h_{\max}$. We tested it on four kinds of generated data with $n$ from 10 to $10^5$ and compared it with NFDH, BFDH and Sleator's algorithm. For $n\geq1000$ FFDH is within 8% of a lower bound on every test input, and on inputs whose best height we know it is within 1.2% at $n=10^4$.
+We pack $n$ rectangular textures into a strip of fixed width $W$ and try to keep the height small. Our algorithm is First-Fit Decreasing-Height (FFDH): sort the textures from tall to short and put each one on the lowest “level” where it still fits. With a small tree over the levels it runs in $O(n\log n)$ time, and its height is at most $1.7\cdot OPT+h_{\max}$. We tested it on four kinds of generated data with $n$ from 10 to $10^5$ and compared it with NFDH, BFDH and Sleator's algorithm. With strip width $W=1000$ and $n\geq1000$, FFDH is within 8% of a lower bound on every test input, and on inputs whose best height we know it is within 1.2% at $n=10^4$. We also change $W$ from 100 to 5000: FFDH is worst when the textures are almost as wide as the strip, or when the strip is so wide that only a few levels are needed.
 
 # Introduction
 
@@ -85,6 +85,22 @@ This argument holds for NFDH, FFDH and BFDH, because in all three a new level is
 
 **The FFDH bound.** With a finer counting argument, Coffman et al. proved that $H_{\mathrm{FFDH}}\leq1.7\cdot OPT+h_{\max}$ [1]. Since $h_{\max}\leq OPT$, this also means $H_{\mathrm{FFDH}}\leq2.7\cdot OPT$ for every input. When $n$ is large and each texture is small compared with the whole packing, the $h_{\max}$ term matters little and the ratio is at most about 1.7. We do not repeat the proof, but we check the bound on every input with known $OPT$ in our tests.
 
+## Summary of the Algorithms
+
+Table 1 puts the running time and the height guarantee of every algorithm side by side. The time bounds are derived in 4.1. Each guarantee holds for every input, where $h_{\max}$ is the tallest texture and $OPT$ the best possible height.
+
+**Table 1.** Running time and height guarantee of the algorithms. $L$ is the number of levels.
+
+| Algorithm | Total time | Height guarantee | Source |
+| --- | --- | --- | --- |
+| FFDH with the tree (ours) | $O(n\log n)$ | $1.7\cdot OPT+h_{\max}$ | [1] |
+| FFDH, plain scan | $O(n\log n+nL)$, worst $O(n^2)$ | same packing as FFDH | [1] |
+| NFDH | $O(n\log n)$ | $2\cdot OPT+h_{\max}$ | [1]; Sec. 2.5 |
+| BFDH | $O(n\log n)$ | $2\cdot OPT+h_{\max}$ | Sec. 2.5 (ours) |
+| Sleator | $O(n\log n)$ | $2\cdot OPT+h_{\max}/2\leq2.5\cdot OPT$ | [2] |
+
+All five are dominated by sorting the textures. They differ in how much work it takes to choose a place for each texture, and in how much space they waste.
+
 # Testing Results
 
 ## Method
@@ -99,12 +115,12 @@ The checker is a separate Python script. For every output it checks that each te
 | --- | --- | --- |
 | Hand-made cases (10) | PASS | Small cases with heights worked out by hand: one texture, all textures as wide as the strip, one full level, one texture too many, a case where first fit and best fit differ, width exactly $W/2$, an odd $W$. |
 | Random small inputs (1,000) | PASS | $n\leq40$, $W$ from 1 to $10^9$, many equal sizes; same corners as the Python versions. |
-| Generated inputs (160) | PASS | All four data types with $n$ from 1 to 2,000 and three width/height ranges; legal packings, same as Python, bounds hold. |
+| Generated inputs (224) | PASS | All four data types with $n$ from 1 to 2,000, three width/height ranges and strip widths $W$ of 100, 1000 and 5000; legal packings, same as Python, bounds hold. |
 | Large inputs (8) | PASS | $n=10^4$ and $10^5$ of every type: legal packings and the bounds. The two FFDH versions must agree. |
 | Bad inputs (9) | PASS | Empty input, $n=0$, missing numbers, $w>W$, zero sizes, extra numbers, an unknown algorithm name: all must give an error. |
-| Generator check (16) | PASS | The generator must give the same data on every compiler. We compare it with a Python version. |
+| Generator check (24) | PASS | The generator must give the same data on every compiler. We compare it with a Python version. |
 
-All 1,203 cases pass. With the sanitizers we run a smaller set of 217 cases and there is no error. Three of the hand-made cases ($W=10$, each texture written as width × height, expected heights):
+All 1,275 cases pass. With the sanitizers we run a smaller set of 225 cases and there is no error. Three of the hand-made cases ($W=10$, each texture written as width × height, expected heights):
 
 | Input | FFDH | NFDH | BFDH | Sleator |
 | --- | --- | --- | --- | --- |
@@ -117,18 +133,18 @@ In the second case the last $4\times1$ texture goes back down to the first level
 
 ## Test Data
 
-All large inputs come from our generator `code/gen.cpp`. The strip width is always $W=1000$. It takes $n$, a type, a seed and optionally the largest width $w_{\max}$ and height $h_{\max}$ (both 1000 by default). The four types are:
+All large inputs come from our generator `code/gen.cpp`. It takes $n$, a type, a seed and optionally the largest width $w_{\max}$, the largest height $h_{\max}$ and the strip width $W$ (all 1000 by default, with $w_{\max}\leq W$). Except in the strip width experiment at the end of 3.5, we always use $W=1000$. The four types are:
 
 1. **uniform**: widths from 1 to $w_{\max}$ and heights from 1 to $h_{\max}$, both uniform.
 2. **equalh**: uniform widths, but every height is $h_{\max}$. Level algorithms then waste no space in height, only at the right end of each level.
 3. **heavy**: uniform widths, and height $h_{\max}/k$ with $k$ from 1 to 100, so most textures are short and a few are very tall.
-4. **cut**: we take a $1000\times10n$ rectangle and cut it into $n$ pieces (always cutting the largest piece across its longer side at a random place), then shuffle the pieces. The pieces fill the rectangle exactly, so $OPT=10n$ and we know the real ratio.
+4. **cut**: we take a $W\times10n$ rectangle and cut it into $n$ pieces (always cutting the largest piece across its longer side at a random place), then shuffle the pieces. The pieces fill the rectangle exactly, so $OPT=10n$ and we know the real ratio.
 
 ## Run Time
 
-The program runs one algorithm once to warm up and then 10 more times, and takes the median. A run that is shorter than 1 ms is repeated until it takes 1 ms, and we divide by the number of repeats. We time only the algorithm with its sorting, not the program start-up or reading the input. For every setting we use three seeds and report the median of the three. The plain-scan FFDH is only run up to $n=3\times10^4$.
+The timing mode of `code/main.cpp` is our performance test program (`pack ALGORITHM RUNS`). It runs one algorithm once to warm up and then 10 more times, and takes the median. A run that is shorter than 1 ms is repeated until it takes 1 ms, and we divide by the number of repeats. We time only the algorithm with its sorting, not the program start-up or reading the input. For every setting we use three seeds and report the median of the three. The plain-scan FFDH is only run up to $n=3\times10^4$.
 
-**Table 1.** Median time in µs. The first five rows are all algorithms on uniform data; the last three are FFDH on the other types. "scan" is the plain-scan FFDH.
+**Table 2.** Median time in µs. The first five rows are all algorithms on uniform data; the last three are FFDH on the other types. “scan” is the plain-scan FFDH.
 
 | Algorithm | Data | $n=10$ | $n=100$ | $n=1000$ | $n=10^4$ | $n=10^5$ |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -147,7 +163,7 @@ Figure 1 shows the times of all algorithms for 12 sizes from 10 to $10^5$. Both 
 
 ## Packing Quality
 
-**Table 2.** Height divided by the lower bound, mean of three seeds. For the cut type this is the real ratio $H/OPT$.
+**Table 3.** Height divided by the lower bound, mean of three seeds. For the cut type this is the real ratio $H/OPT$.
 
 | Type | Algorithm | $n=10$ | $n=100$ | $n=1000$ | $n=10^4$ |
 | --- | --- | --- | --- | --- | --- |
@@ -169,11 +185,28 @@ On equalh, heavy and cut data BFDH is within 0.005 of FFDH in these columns, so 
 
 ![Height / lower bound against n, one panel per data type](../figures/ratio.pdf)
 
-To see the effect of the texture width, we fix $n=1000$ and uniform heights, and change $w_{\max}$ from 50 to 1000 (Figure 3, 10 seeds each).
+To see the effect of the texture width, we fix $n=1000$ and uniform heights, and change $w_{\max}$ from 50 to 1000 (Figure 3, 10 seeds each, $W=1000$).
 
 ![Height / lower bound against the largest texture width, n = 1000](../figures/width.pdf)
 
-Figure 4 shows what the packings look like for one small uniform input ($n=40$, $w_{\max}=400$, $h_{\max}=300$; the lower bound is 1423). The dashed line is the height.
+The width of a texture only matters compared with the strip width $W$, so we also fix the textures and change the strip. The widths are uniform from 1 to 100, the heights uniform from 1 to 1000, and $W$ goes from 100 to 5000, for $n=1000$ and $n=10^4$ with 10 seeds each (Figure 4 and Table 4). At $W=100$ a texture can be as wide as the strip; at $W=5000$ about 100 textures share one level.
+
+![Height / lower bound against the strip width W, texture widths 1 to 100](../figures/strip.pdf)
+
+**Table 4.** Height divided by the lower bound for different strip widths $W$ (the last six columns), texture widths 1 to 100, mean of 10 seeds.
+
+| $n$ | Algorithm | 100 | 200 | 500 | 1000 | 2000 | 5000 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1000 | FFDH | 1.059 | 1.020 | 1.013 | 1.021 | 1.041 | 1.102 |
+| 1000 | NFDH | 1.322 | 1.196 | 1.080 | 1.052 | 1.056 | 1.107 |
+| 1000 | Sleator | 1.326 | 1.326 | 1.151 | 1.079 | 1.050 | 1.062 |
+| $10^4$ | FFDH | 1.027 | 1.008 | 1.002 | 1.002 | 1.004 | 1.010 |
+| $10^4$ | NFDH | 1.299 | 1.176 | 1.072 | 1.036 | 1.020 | 1.017 |
+| $10^4$ | Sleator | 1.321 | 1.299 | 1.158 | 1.072 | 1.035 | 1.018 |
+
+BFDH is within 0.015 of FFDH in every column. The error bars in Figure 4 show the smallest and largest of the 10 seeds.
+
+Figure 5 shows what the packings look like for one small uniform input ($n=40$, $w_{\max}=400$, $h_{\max}=300$; the lower bound is 1423). The dashed line is the height.
 
 ![Packings of the same 40 textures by NFDH, FFDH and Sleator's algorithm](../figures/example.pdf)
 
@@ -201,17 +234,27 @@ All algorithms store the textures, the sorted order and the output corners, whic
 
 **Distribution of heights.** When all heights are equal (equalh), a level wastes nothing above its textures, and FFDH becomes first-fit decreasing bin packing; it reaches 1.003 at $n=10^4$. With uniform heights, every texture shorter than its level's first texture leaves empty space above it, so the ratio is higher (1.026). The heavy type has a few very tall textures; for small $n$ they make tall levels that are hard to fill (1.357 at $n=10$), but for large $n$ there are enough short textures to fill them (1.023 at $n=10^4$).
 
-**Distribution of widths.** Figure 3 shows that narrow textures are easy: with $w_{\max}=200$ or 300 FFDH is within 1.4% of the lower bound. With $w_{\max}=1000$ it rises to 5.6%, because a level that holds only one or two wide textures may leave a gap that no later texture fits. Very narrow textures ($w_{\max}=50$) are a little worse again (4.0%): about 40 textures share each level, so many of them are much shorter than the first one, and the whole packing is low ($LB\approx12{,}800$), so the last, partly filled level counts more.
+**Distribution of widths.** With $W=1000$, Figure 3 shows that narrow textures are easy: with $w_{\max}=200$ or 300 FFDH is within 1.4% of the lower bound. With $w_{\max}=1000$ it rises to 5.6%, because a level that holds only one or two wide textures may leave a gap that no later texture fits. Very narrow textures ($w_{\max}=50$) are a little worse again (4.0%): about 40 textures share each level, so many of them are much shorter than the first one, and the whole packing is low ($LB\approx12{,}800$), so the last, partly filled level counts more.
 
 **The lower bound itself.** For the uniform, equalh and heavy types the ratio is measured against $LB$, not $OPT$, so the real ratio may be smaller. On cut data, where $LB=OPT$, FFDH is still within 1.2% at $n=10^4$, which suggests that $LB$ is quite close to $OPT$ for large random inputs.
 
+## Strip Width and the Approximation Ratio
+
+The strip width $W$ acts in two ways, and Table 4 and Figure 4 show both of them.
+
+**Textures wide compared with the strip.** Only the ratio $w_{\max}/W$ matters for how well a level can be filled. At $W=100$ the textures are up to as wide as the strip, which is the same situation as $w_{\max}=1000$ with $W=1000$ in Figure 3, and FFDH gets a similar ratio (1.059 here, 1.056 there). As $W$ grows to 500, each level holds more textures and the gap left at its right end is smaller than $w_{\max}$, so it is a small part of $W$. FFDH then reaches 1.013 at $n=1000$ and 1.002 at $n=10^4$. NFDH gains the most from a wider strip, from 1.32 to about 1.05, because the gap at the end of each level is all that it wastes in width.
+
+**A wide strip needs few levels.** When $W$ keeps growing while $n$ stays the same, the whole packing gets lower: at $n=1000$ the lower bound falls from about 251,000 at $W=100$ to about 5,000 at $W=5000$, while the tallest texture is still close to 1000. Then the packing has only a few levels, and the last, partly filled level is a large part of the height. This is the $h_{\max}$ term of the bound in Table 1 at work. So FFDH goes up again to 1.041 at $W=2000$ and 1.102 at $W=5000$. With $n=10^4$ there are ten times more levels and the effect almost disappears (1.010 at $W=5000$).
+
+The same two effects explain Sleator's algorithm. At $W=200$ no texture is wider than $W/2$, but each half is only 100 wide and is filled next-fit style, so Sleator behaves like NFDH at $W=100$ (1.326 against 1.322). At $W=5000$ and $n=1000$ it is the best of the four (1.062), since its last levels are only $W/2$ wide and the two halves end at almost the same height. This matches its smaller $h_{\max}/2$ term. In short, FFDH works best when a level holds many textures and the packing still has many levels. For $n=10^4$ this holds for every $W$ from 200 to 5000, where FFDH is within about 1% of the lower bound.
+
 ## Comparison with Other Strip Algorithms
 
-**NFDH.** NFDH is 1.7 to 3 times as fast as FFDH for $n\geq10^4$, but its ratio stays near 1.28 to 1.33 for large $n$ on uniform, equalh and heavy data and does not get better with more textures. The reason is that it never goes back: every level loses the gap at its right end. With uniform widths this gap is large, and the result is close to next-fit bin packing. On cut data NFDH reaches 1.069 at $n=10^5$, while FFDH reaches 1.002. Figure 4 shows the difference: the NFDH levels have large gaps on the right, and FFDH fills them with the short textures from the end.
+**NFDH.** NFDH is 1.7 to 3 times as fast as FFDH for $n\geq10^4$, but its ratio stays near 1.28 to 1.33 for large $n$ on uniform, equalh and heavy data and does not get better with more textures. The reason is that it never goes back: every level loses the gap at its right end. With uniform widths this gap is large, and the result is close to next-fit bin packing. On cut data NFDH reaches 1.069 at $n=10^5$, while FFDH reaches 1.002. Figure 5 shows the difference: the NFDH levels have large gaps on the right, and FFDH fills them with the short textures from the end.
 
 **BFDH.** BFDH gives almost the same heights as FFDH. In 72 of the 144 inputs behind Figure 2 (4 types, 12 sizes, 3 seeds) its height is a little smaller, in 67 it is the same and in 5 it is larger; the largest gain is about 1% (uniform, $n=1000$: 1.041 against 1.056). However, it is 1.3 to 1.8 times slower in our code on all types except cut. We keep FFDH as our main algorithm because it has the proven $1.7\cdot OPT+h_{\max}$ bound [1] and is simpler and faster, and BFDH gains very little.
 
-**Sleator.** Sleator's algorithm has the best worst-case guarantee, $2.5\cdot OPT$ [2], and it is as fast as NFDH. On small cut inputs it is indeed the safest: at $n=50$ its mean ratio is 1.395, while FFDH reaches 1.650. But for larger inputs its typical ratio is the worst of the four, about 1.32 on uniform data and 1.155 on cut data. Each half is filled next-fit style, so the right end of every half-level is wasted, and textures just over $W/2$ are stacked alone with half of the width empty. Figure 3 shows this clearly: at $w_{\max}=700$ many textures are wider than 500, and Sleator's ratio goes up to 1.494. Figure 4 shows the stacked part and the two uneven halves.
+**Sleator.** Sleator's algorithm has the best worst-case guarantee, $2.5\cdot OPT$ [2], and it is as fast as NFDH. On small cut inputs it is indeed the safest: at $n=50$ its mean ratio is 1.395, while FFDH reaches 1.650. But for larger inputs its typical ratio is the worst of the four, about 1.32 on uniform data and 1.155 on cut data. Each half is filled next-fit style, so the right end of every half-level is wasted, and textures just over $W/2$ are stacked alone with half of the width empty. Figure 3 shows this clearly: at $w_{\max}=700$ many textures are wider than 500, and Sleator's ratio goes up to 1.494. Figure 5 shows the stacked part and the two uneven halves.
 
 In short, a better worst-case bound does not mean a better typical result. For texture packing, where $n$ is usually large, FFDH gives much lower heights than NFDH and Sleator at a small cost in time.
 
@@ -223,7 +266,7 @@ In short, a better worst-case bound does not mean a better typical result. For t
 
 # Conclusion
 
-We implemented FFDH for texture packing. With a tree over the free widths of the levels, it runs in $O(n\log n)$ time and packs $10^5$ textures in about 10 ms. Its height is at most $1.7\cdot OPT+h_{\max}$, and in our tests it is far better: within 8% of the lower bound for $n\geq1000$ and within 1.2% of the best height at $n=10^4$ on inputs where we know it. The ratio gets worse when there are few textures and some of them are tall, and when the textures are wide compared with the strip. Compared with other strip algorithms, NFDH and Sleator's algorithm are faster but leave 25 to 30% more height on large random inputs, and BFDH is a little better but slower.
+We implemented FFDH for texture packing. With a tree over the free widths of the levels, it runs in $O(n\log n)$ time and packs $10^5$ textures in about 10 ms. Its height is at most $1.7\cdot OPT+h_{\max}$, and in our tests it is far better: within 8% of the lower bound for $n\geq1000$ with $W=1000$, and within 1.2% of the best height at $n=10^4$ on inputs where we know it. The ratio gets worse when there are few textures and some of them are tall, when the textures are wide compared with the strip, and when the strip is so wide that only a few levels are needed. Compared with other strip algorithms, NFDH and Sleator's algorithm are faster but leave 25 to 30% more height on large random inputs, and BFDH is a little better but slower.
 
 # References
 
@@ -231,7 +274,7 @@ We implemented FFDH for texture packing. With a tree over the free widths of the
 
 [2] D. Sleator, "A 2.5 times optimal algorithm for packing in two dimensions," *Information Processing Letters*, vol. 10, no. 1, pp. 37–40, 1980, doi: [10.1016/0020-0190(80)90121-0](https://doi.org/10.1016/0020-0190(80)90121-0).
 
-[3] T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein, *Introduction to Algorithms*, 4th ed. Cambridge, MA, USA: MIT Press, 2022, chs. 2 and 13. [Publisher](https://mitpress.mit.edu/9780262046305/introduction-to-algorithms/).
+[3] T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein, [*Introduction to Algorithms*](https://mitpress.mit.edu/9780262046305/introduction-to-algorithms/), 4th ed. Cambridge, MA, USA: MIT Press, 2022, chs. 2 and 13.
 
 # Author List
 
@@ -251,4 +294,4 @@ YiFeng Zheng
 
 # Source Code Appendix
 
-The source code is in the `code/` folder of the submission. `code/main.cpp` has all algorithms: `ffdh` (our algorithm, with the tree `LevelTree`), `ffdh_scan`, `nfdh`, `bfdh` and `sleator`, the lower bound `lower_bound_height`, and the timing mode `time_algorithm`; `main` reads the input and runs the chosen algorithm. `code/gen.cpp` is the test data generator. The `README.md` shows how to compile and run them.
+The source code is in the `code/` folder of the submission. `code/main.cpp` has all algorithms: `ffdh` (our algorithm, with the tree `LevelTree`), `ffdh_scan`, `nfdh`, `bfdh` and `sleator`, the lower bound `lower_bound_height`, and the timing mode `time_algorithm`; `main` reads the input and runs the chosen algorithm. The timing mode (`pack ALGORITHM RUNS`) is our performance test program: it produced all the times in 3.4. `code/gen.cpp` is the test data generator, with an optional strip width argument for the experiment in Table 4. The `README.md` shows how to compile and run them.
