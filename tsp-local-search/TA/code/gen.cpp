@@ -1,6 +1,7 @@
 // Test data generator. Usage: ./gen n uniform|cluster|grid seed
 // Prints "n", then n lines "x y" with integer coordinates in [0, 10000].
-// grid puts the cities on a grid with spacing 100 (n must be even), so the best tour is exactly 100n.
+// grid puts the cities on a grid with spacing 100 (n must be even and fit in the square),
+// so the best tour is exactly 100n.
 // The same arguments give the same data with any compiler.
 
 #include <climits>
@@ -36,11 +37,13 @@ ll clamp_side(ll v) {
     return v < 0 ? 0 : (v > SIDE ? SIDE : v);
 }
 
-// choose rows x cols = n with one even side, as close to a square as possible; return false if none
+// choose rows x cols = n with one even side, as close to a square as possible and inside the
+// square [0, SIDE]^2; return false if none
 bool grid_shape(ll n, ll &rows, ll &cols) {
     for (rows = 1; (rows + 1) * (rows + 1) <= n; rows++) {}
     for (; rows >= 2; rows--) {
         cols = n / rows;
+        if ((cols - 1) * GRID_STEP > SIDE) return false;  // fewer rows only make cols larger
         if (n % rows == 0 && (rows % 2 == 0 || cols % 2 == 0)) return true;
     }
     return false;
@@ -87,7 +90,7 @@ int main(int argc, char **argv) {
     } else {
         ll rows, cols;
         if (!grid_shape(n, rows, cols)) {
-            cerr << "grid needs n = rows * cols with rows, cols >= 2 and one of them even\n";
+            cerr << "grid needs n = rows * cols with rows, cols >= 2, one of them even, and cols <= 101\n";
             return 1;
         }
         for (ll r = 0; r < rows; r++)

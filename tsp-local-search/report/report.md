@@ -9,7 +9,7 @@ Date: 2026-12-09
 
 ## Abstract
 
-We solve the Traveling Salesman Problem on the 2D plane with two local search algorithms: Hill Climbing and Simulated Annealing. Both algorithms use the same 2-opt move, which reverses one part of the tour, so our tests compare only how they search. We also test a restarted Hill Climbing that tries the same number of moves as Simulated Annealing. On uniform, clustered and grid inputs with 50 to 500 cities, one hill climb finishes in under 5 ms, but gets stuck in tours that are 5% to 11% longer than our reference tours. Restarting Hill Climbing helps when $n$ is small, yet gets worse as $n$ grows. Simulated Annealing takes 10 to 13 times longer than restarted Hill Climbing for the same move count, but finds shorter tours in 564 of 630 paired runs and stays within 1.1% to 3.4% of the reference up to 500 cities.
+We solve the Traveling Salesman Problem on the 2D plane with two local search algorithms: Hill Climbing and Simulated Annealing. Both algorithms use the same 2-opt move, which reverses one part of the tour, so our tests compare only how they search. We also test a restarted Hill Climbing that tries the same number of moves as Simulated Annealing. On uniform, clustered and grid inputs with 50 to 500 cities, one hill climb finishes in under 5 ms, but gets stuck in tours that are 5% to 11% longer than our reference tours on uniform and grid inputs, and 1% to 9% longer on clustered inputs. Restarting Hill Climbing helps when $n$ is small, yet gets worse as $n$ grows. Simulated Annealing takes 8 to 13 times longer than restarted Hill Climbing for the same move count, but finds shorter tours in 564 of 630 paired runs and stays within 3.5% of the reference up to 500 cities.
 
 # Introduction
 
@@ -42,7 +42,7 @@ Hill Climbing is the simplest greedy search: it only accepts moves that make the
 We start from a random tour made by Fisher–Yates shuffle and scan for the first move that improves it:
 
 1. **Scan.** Check every useful pair $(i, j)$ in order with $0 \le i < n-2$ and $i+2 \le j < n$.
-2. **Accept.** Compute $\Delta(i, j)$. If $\Delta(i, j) < -\varepsilon$, where $\varepsilon = 10^{-9}$, apply the move right away, update the tour length, and keep scanning.
+2. **Accept.** Compute $\Delta(i, j)$. If $\Delta(i, j) < -\varepsilon$, where $\varepsilon = \max(10^{-9}, 10^{-14} S)$ and $S$ is the total length of the four edges in the move, apply the move right away, update the tour length, and keep scanning.
 3. **Stop.** Repeat full scans until one whole scan finds no improving move. The tour is now a **local optimum**: no single 2-opt move can make it shorter.
 
 We take the first improving move we see instead of scanning all $n(n-3)/2$ pairs to pick the best one. Early in a random tour many edges cross, so fixing each crossing right away cleans up the tour much faster.
@@ -68,13 +68,13 @@ Both algorithms start with a list containing each city $0 \dots n-1$ once. A 2-o
 
 Our formula for $\Delta(i, j)$ removes two old edges and adds two new ones; the other $n-2$ edges stay the same, since reversing their direction does not change Euclidean distance. At the end of each run we still add up all $n$ edges from scratch to print the exact length without rounding drift.
 
-In Hill Climbing, every accepted move shortens the tour by more than $\varepsilon = 10^{-9}$, and the length can never go below $0$, so the climb must stop in finitely many steps. When a climb stops on its own, the last full scan checked every useful pair $(i, j)$ and found $\Delta(i, j) \ge -\varepsilon$, so the answer is always a 2-opt local optimum. Simulated Annealing runs for $M$ steps and always stops. However, because it picks moves at random instead of checking every pair, its final tour is not guaranteed to be a local optimum if $T_{\text{end}}$ is still a bit warm or if a few good pairs were missed near the end.
+In Hill Climbing, every accepted move shortens the tour by more than $\varepsilon \ge 10^{-9}$, and the length can never go below $0$, so the climb must stop in finitely many steps. We let $\varepsilon$ grow with $S$ because of rounding: with coordinates near $10^9$, the computed $\Delta$ can be off by more than $10^{-7}$, so with a fixed $10^{-9}$ a move that changes nothing could look like an improvement, and HC could keep undoing and redoing such moves forever. On our test data $S < 6 \times 10^4$, so $\varepsilon$ is always $10^{-9}$. When a climb stops on its own, the last full scan checked every useful pair $(i, j)$ and found $\Delta(i, j) \ge -\varepsilon$, so the answer is always a 2-opt local optimum. Simulated Annealing runs for $M$ steps and always stops. However, because it picks moves at random instead of checking every pair, its final tour is not guaranteed to be a local optimum if $T_{\text{end}}$ is still a bit warm or if a few good pairs were missed near the end.
 
 # Testing Results
 
 ## Method
 
-We ran all tests on Ubuntu 24.04.4 LTS with an AMD Ryzen 7 H 255 CPU, GCC 13.3.0 with `-std=c++17 -O2 -Wall -Wextra -Wpedantic`, and Python 3.12. We also compiled once with AddressSanitizer and UndefinedBehaviorSanitizer using `-fsanitize=address,undefined` to catch memory or undefined-behavior bugs.
+We ran all tests on Ubuntu 24.04.4 LTS with an AMD Ryzen 7 H 255 CPU, GCC 13.3.0 with `-std=c++17 -O2 -Wall -Wextra -Wpedantic`, and Python 3.12. We also compiled once with AddressSanitizer and UndefinedBehaviorSanitizer using `-fsanitize=address,undefined` to catch memory or undefined-behavior bugs. We also reran all correctness tests on macOS with Apple clang 21, and every case gave the same result.
 
 Our Python checker `scripts/check.py` tests every output independently. It checks that the tour visits each city $0 \dots n-1$ once, recomputes the length from scratch to match the printed number, checks that `hc` stops at a 2-opt local optimum, checks that no tour is shorter than a known best length, and verifies the counters in `stats` mode. On small inputs it also runs Python copies of `hc`, `hc-restart` and `sa` with the same `mt19937_64` random stream and checks that they produce the exact same tours and counts.
 
@@ -86,10 +86,11 @@ Our Python checker `scripts/check.py` tests every output independently. It check
 | Random small inputs (400) | PASS | $n \le 30$ with coordinate ranges from $1$ to $10^9$ and repeated points; exact match with Python copies, plus brute-force check on all 114 cases with $n \le 8$. |
 | Generated inputs (45) | PASS | All three layouts `uniform`, `cluster` and `grid` for $n \in \{4, 10, 50, 100, 200\}$, 3 seeds each; valid tours and grid length $\ge 100n$. |
 | Large inputs (6) | PASS | $n = 500$ with default SA budget and $n = 2{,}000$ with a short budget for all three layouts; valid tours and grid lower bound. |
-| Bad inputs and flags (15) | PASS | Empty input, $n \le 0$, $n > 2{,}000$, missing or bad numbers, extra text, out-of-range coordinates, and bad command-line flags must exit with an error. |
-| Generator check (19) | PASS | `code/gen.cpp` must match a Python copy of `mt19937_64` byte for byte, and reject bad arguments such as odd grid sizes. |
+| Huge coordinates (3) | PASS | 200 cities with coordinates up to $9.9 \times 10^8$ and many repeated points, where a fixed $\varepsilon = 10^{-9}$ made HC loop forever; every algorithm must stop and match the Python copies. |
+| Bad inputs and flags (19) | PASS | Empty input, $n \le 0$, $n > 2{,}000$, missing or bad numbers, extra text, out-of-range coordinates, and bad command-line flags, seeds or budget factors must exit with an error. |
+| Generator check (20) | PASS | `code/gen.cpp` must match a Python copy of `mt19937_64` byte for byte, and reject bad arguments such as odd grid sizes or grids too wide for the square. |
 
-All 493 cases pass. On the 114 random inputs with $n \le 8$ where brute force gives the exact optimum, `hc` hits it in 109 cases, `hc-restart` in all 114, and `sa` in 108 cases under a small test budget of $1$ to $5 \cdot n^2$ moves. Under the sanitizers we run 111 smaller cases and see no errors.
+All 501 cases pass. On the 114 random inputs with $n \le 8$ where brute force gives the exact optimum, `hc` hits it in 109 cases, `hc-restart` in all 114, and `sa` in 108 cases under a small test budget of $1$ to $5 \cdot n^2$ moves. Under the sanitizers we run 119 smaller cases and see no errors.
 
 ## Test Data
 
@@ -154,7 +155,7 @@ For **Hill Climbing**, each full scan checks $n(n-3)/2 = \Theta(n^2)$ moves. In 
 
 For **Simulated Annealing**, the loop checks $M = F \cdot n^2$ moves plus $1{,}000$ warm-up checks. If $A$ moves are accepted, the total time is $O(M + A \cdot n)$, which is $O(F n^3)$ in the worst case. On `uniform` data, SA accepts about $9\%$ of all tries at every size: $11{,}160$ of $126{,}000$ at $n=50$, and $1.14 \times 10^6$ of $1.25 \times 10^7$ at $n=500$. Its time grows $18.5\times$ from $40.9$ ms at $n=100$ to $756$ ms at $n=500$, which is close to $O(n^2)$ because many late reversals are short and move checks take most of the time.
 
-**Why SA is 10 to 13 times slower than `hc-restart` for the same move count.** At $n=500$ on `uniform`, both `hc-restart` and `sa` check $12.501 \times 10^6$ moves, yet `hc-restart` takes $59.1$ ms while `sa` takes $756$ ms. Three things explain this:
+**Why SA is 8 to 13 times slower than `hc-restart` for the same move count.** At $n=500$ on `uniform`, both `hc-restart` and `sa` check $12.501 \times 10^6$ moves, yet `hc-restart` takes $59.1$ ms while `sa` takes $756$ ms. Three things explain this:
 
 1. **Many more reversals.** While $T$ is high, SA accepts $1.14 \times 10^6$ moves, while `hc-restart` accepts only $32{,}562$. That is 35 times more $O(n)$ array reversals.
 2. **Extra work per move.** SA has to draw random numbers and compute `exp(-delta / T)` on uphill moves, whereas HC only runs two simple integer loops.
@@ -192,7 +193,7 @@ The three layouts affect the two algorithms in different ways:
 
 - **Uniform** has the largest gaps for every method, reaching $11.43\%$ for HC, $8.31\%$ for HC-r, and $2.74\%$ for SA at $n=500$, because the cities have no clear groups and many different global loops look fine locally.
 - **Cluster** gives the smallest relative gaps, only $1.42\%$ for SA at $n=500$, because long edges jumping back and forth between clusters are easy for 2-opt to remove. Even so, HC often visits the clusters in a poor order with an $8.58\%$ gap at $n=500$, while SA orders the clusters well even if a few tiny edges inside clusters are not finished.
-- **Grid** has many equal distances and straight lines, which create lots of *staircase* traps with diagonal steps of length $100\sqrt{2}$ instead of $100$. Single HC stays $6\%$ to $7\%$ above $OPT$, whereas SA stays within $1.74\%$ of $OPT$ at every size up to $n = 500$.
+- **Grid** has many equal distances and straight lines, which create lots of *staircase* traps with diagonal steps of length $100\sqrt{2}$ instead of $100$. Single HC stays $5\%$ to $7\%$ above $OPT$, whereas SA stays within $1.74\%$ of $OPT$ at every size up to $n = 500$.
 
 ## Limitations and Improvements
 
@@ -202,7 +203,7 @@ The three layouts affect the two algorithms in different ways:
 
 # Conclusion
 
-We implemented Hill Climbing, both single-climb and restarted, and Simulated Annealing for 2D TSP using the same 2-opt moves, and tested them on uniform, clustered and grid inputs from 50 to 500 cities. Hill Climbing finishes in a few milliseconds by scanning moves in order, but gets stuck $5\%$ to $11\%$ above our references; restarting it helps on small inputs and tiny budgets, yet still gets worse as $n$ grows. Simulated Annealing is 10 to 13 times slower than restarted HC for the same move count because it accepts many more reversals and computes `exp` on random moves, and it converges late in the run. However, allowing uphill moves lets it escape traps without throwing away the tour, so it beats restarted HC in 89.5% of paired runs and stays within $1.7\%$ of the exact optimum on 500-city grids.
+We implemented Hill Climbing, both single-climb and restarted, and Simulated Annealing for 2D TSP using the same 2-opt moves, and tested them on uniform, clustered and grid inputs from 50 to 500 cities. Hill Climbing finishes in a few milliseconds by scanning moves in order, but gets stuck up to $11\%$ above our references; restarting it helps on small inputs and tiny budgets, yet still gets worse as $n$ grows. Simulated Annealing is 8 to 13 times slower than restarted HC for the same move count because it accepts many more reversals and computes `exp` on random moves, and it converges late in the run. However, allowing uphill moves lets it escape traps without throwing away the tour, so it beats restarted HC in 89.5% of paired runs and stays within $1.7\%$ of the exact optimum on 500-city grids.
 
 # References
 

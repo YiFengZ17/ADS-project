@@ -23,7 +23,7 @@ printf '6\n0 0\n20 10\n10 0\n0 10\n20 0\n10 10\n' > "$ADS_RUN_DIR/sample.in"
 "$ADS_RUN_DIR/tsp" sa 1 < "$ADS_RUN_DIR/sample.in"
 ```
 
-The input is `n` on the first line (number of cities), then one integer pair `x y` per city. Distances are Euclidean. The command is `tsp ALGORITHM SEED [tour|stats|trace [FACTOR]] < input`, where `ALGORITHM` is `hc` (one climb), `hc-restart` (restarts with the same move budget as SA) or `sa` (Simulated Annealing). The default mode `tour` prints the tour length on the first line and the city indices (0 to `n-1`) in visiting order on the second line. On the sample (a 2 by 3 grid with spacing 10), both `hc` and `sa` print `60.000` on the first line.
+The input is `n` on the first line (number of cities), then one integer pair `x y` per city. Distances are Euclidean. The command is `tsp ALGORITHM SEED [tour|stats|trace [FACTOR]] < input`, where `SEED` is a non-negative integer, `FACTOR` is an integer from 1 to 1000000, and `ALGORITHM` is `hc` (one climb), `hc-restart` (restarts with the same move budget as SA) or `sa` (Simulated Annealing). The default mode `tour` prints the tour length on the first line and the city indices (0 to `n-1`) in visiting order on the second line. On the sample (a 2 by 3 grid with spacing 10), both `hc` and `sa` print `60.000` on the first line.
 
 ## Sanitizer check
 
@@ -36,7 +36,7 @@ The output should report tour length `60.000` and no sanitizer messages. This is
 
 ## Generate data and measure a run
 
-`gen.cpp` takes `n type seed` and prints one input with integer coordinates in `[0, 10000]`. `type` is `uniform`, `cluster` or `grid`; for `grid` the cities lie on a grid of spacing 100 with an even side, so the shortest tour has length exactly `100n`. The same arguments give the same input with any compiler.
+`gen.cpp` takes `n type seed` and prints one input with integer coordinates in `[0, 10000]`. `type` is `uniform`, `cluster` or `grid`; for `grid` the cities lie on a grid of spacing 100 with an even side, so the shortest tour has length exactly `100n` (`n` must be even, and sizes that would need more than 101 columns, such as `206`, are rejected). The same arguments give the same input with any compiler.
 
 In `stats` mode, `tsp` times only the search (after reading input and building the distance table) and prints one line: `algorithm n seed length evals accepted found_at is_local_opt time_ms`. By default `sa` tries `50 * n * n` random 2-opt moves (controlled by `FACTOR`), and `hc-restart` gets the same total number of move evaluations. In `trace` mode, `tsp` prints `evals current_length best_length` along the search.
 

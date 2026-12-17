@@ -29,8 +29,14 @@ def text_latex(text):
         elif re.fullmatch(r'(?:O|Θ)\([^()]+\)', value):
             result.append('$' + value.replace('Θ', r'\Theta').replace('log ', r'\log ') + '$')
         else:
-            result.append(escape(value))
+            result.append(english_quotes(escape(value)))
     return ''.join(result)
+
+
+def english_quotes(text):
+    """ctex sets curly quotes as Chinese punctuation (extra space), so use TeX quotes instead."""
+    text = text.replace('“', '``').replace('”', "''")
+    return re.sub(r'"([^"]*)"', r"``\1''", text)
 
 
 def inline(tokens):
@@ -120,7 +126,7 @@ def convert(markdown):
             if re.match(r'\*\*Table \d+\.\*\*', content):
                 rows_after = sum(1 for k in range(i, len(tokens)) if tokens[k].type == 'tr_open'
                                  and all(tokens[j].type != 'table_close' for j in range(i, k)))
-                body.append(r'\Needspace{' + str(min(34, 1.5 * rows_after + 6)) + r'\baselineskip}')
+                body.append(r'\Needspace{' + str(min(34, 1.1 * rows_after + 5)) + r'\baselineskip}')
         elif typ == 'paragraph_close':
             if not table:
                 if cover_metadata:
@@ -159,14 +165,19 @@ def convert(markdown):
             elif columns == 9:
                 widths = [.11, .18] + [.71 / 7] * 7
                 scale = .81
+            compact = columns == 9  # one-line numeric rows: tighter rows keep the table on one page
             spec = ''.join(r'>{\raggedright\arraybackslash}p{' + str(round(scale * w, 4)) + r'\linewidth}' for w in widths)
-            body.append(r'\Needspace{' + str(min(32, 1.5 * len(rows) + 2)) + r'\baselineskip}')
+            if compact:
+                body.append(r'\begingroup\renewcommand{\arraystretch}{1.0}')
+            body.append(r'\Needspace{' + str(min(32, (1.1 if compact else 1.5) * len(rows) + 2)) + r'\baselineskip}')
             body.append(r'\begin{longtable}{' + spec + '}' + '\n' + r'\toprule')
             for n, row in enumerate(rows):
                 body.append(' & '.join(row) + r' \\')
                 if n == 0:
                     body.append(r'\midrule\endhead')
             body.append(r'\bottomrule\end{longtable}')
+            if compact:
+                body.append(r'\endgroup')
             table = False
         elif typ in ('thead_open', 'thead_close', 'tbody_open', 'tbody_close', 'th_open', 'th_close', 'td_open', 'td_close'):
             pass

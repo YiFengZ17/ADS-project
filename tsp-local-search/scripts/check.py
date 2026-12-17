@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ALGORITHMS = ('hc', 'hc-restart', 'sa')
 MASK = (1 << 64) - 1
 EPS = 1e-9            # same as in main.cpp
+REL_EPS = 1e-14       # same as in main.cpp
 DEFAULT_FACTOR = 50   # same as in main.cpp
 T0_SAMPLES = 1000
 START_ACCEPT = 0.5
@@ -80,6 +81,13 @@ def delta(d, t, i, j):
     return d[a][c] + d[b][e] - d[a][b] - d[c][e]
 
 
+def improves(d, t, i, j, x):
+    """Same as improves() in main.cpp: the move must save more than EPS and than the rounding error."""
+    n = len(t)
+    a, b, c, e = t[i], t[i + 1], t[j], t[(j + 1) % n]
+    return x < -max(EPS, REL_EPS * (d[a][c] + d[b][e] + d[a][b] + d[c][e]))
+
+
 def apply(t, i, j):
     """Reverse t[i+1..j], or the other part of the cycle if it is shorter (as main.cpp does)."""
     n = len(t)
@@ -95,9 +103,10 @@ def apply(t, i, j):
 
 
 def local_optimum(d, t):
-    """True if no 2-opt move saves more than EPS."""
+    """True if no 2-opt move makes the tour shorter."""
     n = len(t)
-    return all(trivial(n, i, j) or delta(d, t, i, j) >= -EPS for i in range(n - 2) for j in range(i + 2, n))
+    return all(trivial(n, i, j) or not improves(d, t, i, j, delta(d, t, i, j))
+               for i in range(n - 2) for j in range(i + 2, n))
 
 
 def random_tour(n, rng):
@@ -122,7 +131,7 @@ def climb(d, t, state, budget):
                 if state['evals'] >= budget:
                     return
                 state['evals'] += 1
-                if delta(d, t, i, j) < -EPS:
+                if improves(d, t, i, j, delta(d, t, i, j)):
                     apply(t, i, j)
                     state['accepted'] += 1
                     improved = True
@@ -200,22 +209,22 @@ def py_sa(d, rng, steps):
 PYTHON = {'hc': py_hc, 'hc-restart': py_hc_restart, 'sa': py_sa}
 
 
-def run(binary, algo, seed, text, mode='tour', factor=None):
+def run(binary, algo, seed, text, mode='tour', factor=None, timeout=600):
     """Run the solver and return its stdout split into lines."""
     args = [str(binary), algo, str(seed), mode] + ([str(factor)] if factor else [])
-    result = subprocess.run(args, input=text, capture_output=True, text=True, timeout=600)
+    result = subprocess.run(args, input=text, capture_output=True, text=True, timeout=timeout)
     assert result.returncode == 0 and not result.stderr, (algo, result.stderr)
     return result.stdout.split('\n')
 
 
-def check_case(binary, pts, label, seed=1, factor=None, compare=False, opt=None):
+def check_case(binary, pts, label, seed=1, factor=None, compare=False, opt=None, timeout=600):
     """Run all algorithms on one case and check the tours; return {algorithm: length}."""
     n = len(pts)
     d = distances(pts)
     text = input_text(pts)
     results = {}
     for algo in ALGORITHMS:
-        lines = run(binary, algo, seed, text, 'tour', factor)
+        lines = run(binary, algo, seed, text, 'tour', factor, timeout)
         length = float(lines[0])
         tour = list(map(int, lines[1].split()))
         assert sorted(tour) == list(range(n)), f'{label}: {algo} is not a tour'
@@ -225,7 +234,7 @@ def check_case(binary, pts, label, seed=1, factor=None, compare=False, opt=None)
             assert local_optimum(d, tour), f'{label}: hc did not stop at a local optimum'
         if opt is not None:
             assert real >= opt - 1e-6 * max(1.0, opt), f'{label}: {algo} is shorter than the optimum'
-        stats = run(binary, algo, seed, text, 'stats', factor)[0].split()
+        stats = run(binary, algo, seed, text, 'stats', factor, timeout)[0].split()
         assert stats[0] == algo and int(stats[1]) == n and stats[3] == lines[0], f'{label}: {algo} stats'
         assert int(stats[7]) == int(local_optimum(d, tour)), f'{label}: {algo} local optimum flag'
         if compare:  # repeat the same search in Python with the same random numbers
@@ -295,6 +304,18 @@ def random_small(binary, count, rng):
                 hits[algo] += abs(length - opt) <= 1e-6 * max(1.0, opt)
     print(f'  n <= 8: optimum reached in {tried} cases by ' +
           ', '.join(f'{a} {hits[a]}' for a in ALGORITHMS), flush=True)
+    return count
+
+
+def huge_repeated(binary):
+    """Coordinates near 1e9 with repeated points: hc must still stop (this used to loop forever)."""
+    count = 0
+    for k in range(3):
+        rng = random.Random(100 + k)
+        cells = [(rng.randint(0, 99), rng.randint(0, 99)) for _ in range(200)]
+        pts = [(x * 10 ** 7, y * 10 ** 7) for x, y in cells]
+        check_case(binary, pts, f'huge repeated {k}', seed=1, factor=1, compare=True, timeout=60)
+        count += 1
     return count
 
 
@@ -371,6 +392,7 @@ def python_gen(n, kind, seed):
         while rows >= 2 and not (n % rows == 0 and (rows % 2 == 0 or (n // rows) % 2 == 0)):
             rows -= 1
         cols = n // rows
+        assert rows >= 2 and (cols - 1) * step <= side
         pts = [(c * step, r * step) for r in range(rows) for c in range(cols)]
         for i in range(n - 1, 0, -1):
             j = uniform(0, i)
@@ -387,7 +409,8 @@ def portable_generator(gen):
                                   check=True).stdout
             assert text == python_gen(n, kind, seed), f'generator differs: {kind} {n} {seed}'
             count += 1
-    for args in (('51', 'grid', '1'), ('0', 'uniform', '1'), ('10', 'ring', '1'), ('10', 'uniform')):
+    for args in (('51', 'grid', '1'), ('206', 'grid', '1'), ('0', 'uniform', '1'), ('10', 'ring', '1'),
+                 ('10', 'uniform')):
         result = subprocess.run([str(gen), *args], capture_output=True, text=True)
         assert result.returncode == 1 and result.stdout == '', args
         count += 1
@@ -402,7 +425,8 @@ def bad_inputs(binary):
         result = subprocess.run([str(binary), 'sa', '1'], input=text, capture_output=True, text=True)
         assert result.returncode == 1 and result.stdout == '', text
     arg_cases = ([], ['sa'], ['unknown', '1'], ['sa', '1', 'fast'], ['sa', '1', 'stats', '0'],
-                 ['sa', '1', 'stats', '5', 'x'])
+                 ['sa', '1', 'stats', '5', 'x'], ['sa', 'abc'], ['sa', '-1'], ['sa', '1', 'stats', '10x'],
+                 ['sa', '1', 'stats', '1000001'])
     for args in arg_cases:
         result = subprocess.run([str(binary), *args], input='1\n1 1\n', capture_output=True, text=True)
         assert result.returncode == 1 and result.stdout == '', args
@@ -421,6 +445,7 @@ def main():
         ('hand-made cases', lambda: hand_made(args.binary)),
         ('random small cases vs Python', lambda: random_small(args.binary, 60 if args.quick else 400, rng)),
         ('generated cases', lambda: generated(args.binary, args.gen, args.quick)),
+        ('huge coordinates with repeated points', lambda: huge_repeated(args.binary)),
         ('bad inputs rejected', lambda: bad_inputs(args.binary)),
         ('generator matches the C++ standard engine', lambda: portable_generator(args.gen)),
     ]

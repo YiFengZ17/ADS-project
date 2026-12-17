@@ -16,7 +16,9 @@ typedef unsigned long long ull;
 const int MAX_N = 2000;                // largest number of cities; the distance table has n * n entries
 const ll MAX_COORD = 1000000000;       // largest absolute value of a coordinate
 const double EPS = 1e-9;               // a move must save more than this to count as an improvement
+const double REL_EPS = 1e-14;          // ... and more than this times its four edges, to beat rounding errors
 const ll DEFAULT_FACTOR = 50;          // SA tries FACTOR * n * n random moves by default
+const ll MAX_FACTOR = 1000000;         // keeps FACTOR * n * n far below the range of long long
 const int T0_SAMPLES = 1000;           // random moves used to choose the starting temperature
 const double START_ACCEPT = 0.5;       // at the start, an average uphill move is accepted with this chance
 const double END_RATIO = 1e-3;         // the final temperature is END_RATIO times the starting one
@@ -100,6 +102,14 @@ double move_delta(const Instance &in, const vector<int> &t, int i, int j) {
     return in.dist(a, c) + in.dist(b, e) - in.dist(a, b) - in.dist(c, e);
 }
 
+// true if the move (i, j) with change `delta` makes the tour shorter; with coordinates near 1e9 the
+// rounding error of delta is larger than EPS, so the bar grows with the length of the four edges
+bool improves(const Instance &in, const vector<int> &t, int i, int j, double delta) {
+    int a = t[i], b = t[i + 1], c = t[j], e = t[(j + 1) % in.n];
+    double edges = in.dist(a, c) + in.dist(b, e) + in.dist(a, b) + in.dist(c, e);
+    return delta < -max(EPS, REL_EPS * edges);
+}
+
 // apply the 2-opt move (i, j): reverse the path t[i+1..j], or the other part of the cycle
 // if that one is shorter; both give the same new tour
 void apply_move(vector<int> &t, int i, int j) {
@@ -122,11 +132,11 @@ bool trivial_move(int n, int i, int j) {
     return j == i + 1 || (i == 0 && j == n - 1);
 }
 
-// true if no 2-opt move can make the tour shorter by more than EPS
+// true if no 2-opt move can make the tour shorter
 bool is_local_optimum(const Instance &in, const vector<int> &t) {
     for (int i = 0; i + 2 < in.n; i++)
         for (int j = i + 2; j < in.n; j++)
-            if (!trivial_move(in.n, i, j) && move_delta(in, t, i, j) < -EPS) return false;
+            if (!trivial_move(in.n, i, j) && improves(in, t, i, j, move_delta(in, t, i, j))) return false;
     return true;
 }
 
@@ -144,7 +154,7 @@ void climb(const Instance &in, vector<int> &t, Result &res, ll budget, double be
                 if (res.evals >= budget) return;  // out of budget: stop in the middle of a scan
                 res.evals++;
                 double delta = move_delta(in, t, i, j);
-                if (delta < -EPS) {  // first improvement: take it at once
+                if (improves(in, t, i, j, delta)) {  // first improvement: take it at once
                     apply_move(t, i, j);
                     len += delta;
                     res.accepted++;
@@ -285,26 +295,40 @@ bool read_input(Instance &in) {
     return true;
 }
 
+// read a whole decimal number in [lo, hi]; return false for signs, other characters or overflow
+bool parse_number(const char *s, ull lo, ull hi, ull &out) {
+    if (!*s) return false;
+    out = 0;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9') return false;
+        ull digit = (ull)(*s - '0');
+        if (out > (hi - digit) / 10) return false;  // out * 10 + digit would pass hi
+        out = out * 10 + digit;
+    }
+    return out >= lo;
+}
+
 // read the input, run the chosen algorithm, and print the tour, one stats line or the trace
 int main(int argc, char **argv) {
     ios::sync_with_stdio(false);
     cin.tie(nullptr);
     Algorithm algo = argc >= 3 ? find_algorithm(argv[1]) : nullptr;
     string mode = argc >= 4 ? argv[3] : "tour";
-    ll factor = argc >= 5 ? atoll(argv[4]) : DEFAULT_FACTOR;
-    if (!algo || argc > 5 || (mode != "tour" && mode != "stats" && mode != "trace") || factor < 1) {
+    ull seed = 0, factor = DEFAULT_FACTOR;
+    bool numbers_ok = argc >= 3 && parse_number(argv[2], 0, ULLONG_MAX, seed) &&
+                      (argc < 5 || parse_number(argv[4], 1, MAX_FACTOR, factor));
+    if (!algo || argc > 5 || (mode != "tour" && mode != "stats" && mode != "trace") || !numbers_ok) {
         cerr << "usage: tsp hc|hc-restart|sa SEED [tour|stats|trace [FACTOR]] < input\n";
         return 1;
     }
     string name = argv[1];
-    ull seed = strtoull(argv[2], nullptr, 10);
     Instance in;
     if (!read_input(in)) {
         cerr << "bad input\n";
         return 1;
     }
     mt19937_64 rng(seed);
-    ll steps = factor * in.n * in.n;  // SA steps; hc-restart gets the same number of evaluations
+    ll steps = (ll)factor * in.n * in.n;  // SA steps; hc-restart gets the same number of evaluations
     ll budget = steps + T0_SAMPLES;
     Trace trace;
     trace.on = mode == "trace";
