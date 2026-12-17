@@ -237,7 +237,7 @@ def plot_list(data, rows, plt):
         errorbar(ax, xs, [data[config + (n, 'search-hit')] for n in xs], 'time', 'tmin', 'tmax', config)
     ax.set_yscale('log')
     ax.set_ylabel('time per search (ns)', fontsize=8)
-    ax.legend(frameon=False, fontsize=7, loc='upper left')
+    ax.legend(frameon=False, fontsize=7, loc='lower right')  # the list line runs through the upper left
     setup_axis(ax, 'search for present keys (log-log)')
     ax = axes[1]
     for config in (('skip2', 'random'), ('skip2', 'sorted'), ('skip4', 'random'), ('list', 'random')):
