@@ -2,7 +2,7 @@
 
 - 编写负责人：YiFeng Zheng（YifengZheng），负责代码、测试、实验、报告及意见处理。
 - 审批负责人：YuJie Sun（YujieSun），负责独立复现和审阅。
-- 当前状态：作者侧已完成代码、测试、实验和报告，并通过 `make check`、`make sanitize`；尚待 YuJie Sun 独立复现审批。
+- 当前状态：YuJie Sun 已于 2026-12-17 完成独立复现审阅，所提问题已在 `ffe1d5e` 中修改，见 [2026-12-17-YujieSun.md](2026-12-17-YujieSun.md)；待 YiFeng Zheng 确认改动。
 
 在本目录新建 `日期-YujieSun.md`，记录：姓名、日期、`git rev-parse HEAD`、环境、执行命令、关键输出、代码与报告问题、审批结论。作者在同一记录的"作者处理"部分回复，注明修复 commit。
 
